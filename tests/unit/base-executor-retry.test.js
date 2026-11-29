@@ -105,3 +105,69 @@ describe("BaseExecutor.execute — computeRetryDelay hook veto", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("BaseExecutor.execute — transport-owned headers", () => {
+  it("moves Host to _forceHeaders and drops a user content-length value", async () => {
+    const ex = makeExec({ baseUrl: "https://x/api" });
+    ex.buildHeaders = () => ({ Host: "custom.example.com", "content-length": "999", "X-Keep": "1" });
+    fetchMock.mockResolvedValueOnce(res(200));
+    await ex.execute({ model: "m", body: { a: 1 }, stream: false, credentials: creds });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options.headers.Host).toBeUndefined();
+    expect(options.headers["content-length"]).toBeUndefined();
+    expect(options.headers["X-Keep"]).toBe("1");
+    expect(options._forceHeaders).toEqual({ Host: "custom.example.com" });
+  });
+
+  it("adds nothing to the transport when no owned header is present", async () => {
+    const ex = makeExec({ baseUrl: "https://x/api" });
+    fetchMock.mockResolvedValueOnce(res(200));
+    await ex.execute({ model: "m", body: {}, stream: false, credentials: creds });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options._forceHeaders).toBeUndefined();
+  });
+
+  it("forwards the node's rename rules to the transport as _renameHeaders", async () => {
+    const ex = makeExec({ baseUrl: "https://x/api" });
+    fetchMock.mockResolvedValueOnce(res(200));
+    await ex.execute({
+      model: "m", body: {}, stream: false,
+      credentials: {
+        apiKey: "k",
+        providerSpecificData: { renameHeaders: [{ name: "user-agent", value: "User-Agent" }] },
+      },
+    });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options._renameHeaders).toEqual([{ name: "user-agent", value: "User-Agent" }]);
+  });
+
+  it("omits _renameHeaders when the node has no rules", async () => {
+    const ex = makeExec({ baseUrl: "https://x/api" });
+    fetchMock.mockResolvedValueOnce(res(200));
+    await ex.execute({ model: "m", body: {}, stream: false, credentials: creds });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options._renameHeaders).toBeUndefined();
+  });
+});
+
+  it("forwards the node's rename rules to the transport as _renameHeaders", async () => {
+    const ex = makeExec({ baseUrl: "https://x/api" });
+    fetchMock.mockResolvedValueOnce(res(200));
+    await ex.execute({
+      model: "m", body: {}, stream: false,
+      credentials: {
+        apiKey: "k",
+        providerSpecificData: { renameHeaders: [{ name: "user-agent", value: "User-Agent" }] },
+      },
+    });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options._renameHeaders).toEqual([{ name: "user-agent", value: "User-Agent" }]);
+  });
+
+  it("omits _renameHeaders when the node has no rules", async () => {
+    const ex = makeExec({ baseUrl: "https://x/api" });
+    fetchMock.mockResolvedValueOnce(res(200));
+    await ex.execute({ model: "m", body: {}, stream: false, credentials: creds });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options._renameHeaders).toBeUndefined();
+  });

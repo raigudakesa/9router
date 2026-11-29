@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, updateProviderConnection, updateProviderNode } from "@/models";
-import { normalizeCustomHeaders, normalizeFallbackHeaders } from "@/lib/customHeaders.js";
+import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders } from "@/lib/customHeaders.js";
 
 // PUT /api/provider-nodes/[id] - Update provider node
 export async function PUT(request, { params }) {
@@ -39,6 +39,10 @@ export async function PUT(request, { params }) {
     if (fallbackError) {
       return NextResponse.json({ error: fallbackError }, { status: 400 });
     }
+    const { headers: renameHeaders, error: renameError } = normalizeRenameHeaders(body.renameHeaders);
+    if (renameError) {
+      return NextResponse.json({ error: renameError }, { status: 400 });
+    }
 
     let sanitizedBaseUrl = baseUrl.trim();
     
@@ -64,6 +68,7 @@ export async function PUT(request, { params }) {
       baseUrl: sanitizedBaseUrl,
       customHeaders,
       fallbackHeaders,
+      renameHeaders,
     };
 
     if (node.type === "openai-compatible") {
@@ -89,6 +94,7 @@ export async function PUT(request, { params }) {
           nodeName: updated.name,
           customHeaders,
           fallbackHeaders,
+          renameHeaders,
         }
       })
     )));

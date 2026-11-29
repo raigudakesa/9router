@@ -34,3 +34,22 @@ export function normalizeFallbackHeaders(input) {
   );
   return { headers, error };
 }
+
+// Rename rules use the same row shape ({name: from, value: to}) but both sides
+// are header names, so each is validated — `to` is what reaches the wire.
+export function normalizeRenameHeaders(input) {
+  if (!Array.isArray(input)) return { headers: [], error: null };
+  const out = [];
+  const seen = new Map();
+  for (const row of input) {
+    if (!row || typeof row.name !== "string" || typeof row.value !== "string") continue;
+    const from = row.name.trim();
+    const to = row.value.trim();
+    if (!from && !to) continue;
+    if (!HEADER_NAME_RE.test(from)) return { headers: [], error: `Invalid header name: "${from}"` };
+    if (!HEADER_NAME_RE.test(to)) return { headers: [], error: `Invalid rename target: "${to}"` };
+    seen.set(from.toLowerCase(), { name: from, value: to });
+  }
+  out.push(...seen.values());
+  return { headers: out, error: null };
+}

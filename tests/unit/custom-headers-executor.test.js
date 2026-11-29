@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { DefaultExecutor } from "open-sse/executors/default.js";
-import { applyHeaderOverrides, collectRemoveHeaders } from "open-sse/utils/headerTemplate.js";
+import { applyHeaderOverrides, collectRemoveHeaders, splitTransportHeaders, applyHeaderRenames, resolveTransportCasing } from "open-sse/utils/headerTemplate.js";
 import { __clearHeaderCache } from "open-sse/utils/headerCache.js";
 import { beforeEach } from "vitest";
 beforeEach(() => __clearHeaderCache());
@@ -240,5 +240,121 @@ describe("DefaultExecutor buildHeaders — fallbackHeaders", () => {
       providerSpecificData: { baseUrl: BASE, apiType: "chat", fallbackHeaders: [{ name: "X-Default", value: "d" }] },
     };
     expect(ex().buildHeaders(c, true)["X-Default"]).toBe("d");
+  });
+});
+
+describe("splitTransportHeaders — names the transport owns", () => {
+  it("pulls host out of the fetch set and returns it to force at dispatch", () => {
+    const headers = { "Content-Type": "application/json", Host: "custom.example.com" };
+    const force = splitTransportHeaders(headers);
+    expect(force).toEqual({ Host: "custom.example.com" });
+    expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toContain("host");
+  });
+
+  it("drops content-length from the fetch set without forcing a value", () => {
+    const headers = { "content-length": "999" };
+    const force = splitTransportHeaders(headers);
+    expect(force).toEqual({});
+    expect(headers["content-length"]).toBeUndefined();
+  });
+
+  it("leaves connection in the fetch set (fetch carries it as-is)", () => {
+    const headers = { Connection: "close" };
+    expect(splitTransportHeaders(headers)).toEqual({});
+    expect(headers.Connection).toBe("close");
+  });
+
+  it("ignores a blank host value and unrelated headers", () => {
+    const headers = { Host: "  ", "X-Keep": "1" };
+    expect(splitTransportHeaders(headers)).toEqual({});
+    expect(headers["X-Keep"]).toBe("1");
+    expect(headers.Host).toBeUndefined();
+  });
+});
+
+describe("applyDispatchHeaders — final payload", () => {
+  it("strips injected names then re-applies forced ones", async () => {
+    const { applyDispatchHeadersForTest } = await import("open-sse/utils/proxyFetch.js");
+    const out = applyDispatchHeadersForTest(
+      { "sec-fetch-mode": "cors", host: "127.0.0.1", "X-Keep": "1" },
+      ["sec-fetch-mode"],
+      { Host: "custom.example.com" },
+    );
+    expect(out).toEqual({ "X-Keep": "1", Host: "custom.example.com" });
+  });
+
+  it("is a no-op object copy with neither strip, force, nor renames", async () => {
+    const { applyDispatchHeadersForTest } = await import("open-sse/utils/proxyFetch.js");
+    expect(applyDispatchHeadersForTest({ a: "1" }, [], null)).toEqual({ a: "1" });
+  });
+
+  it("renames a header fetch injects itself", async () => {
+    const { applyDispatchHeadersForTest } = await import("open-sse/utils/proxyFetch.js");
+    const out = applyDispatchHeadersForTest({ "user-agent": "undici" }, null, null, [{ name: "User-Agent", value: "X-Client" }]);
+    expect(out).toEqual({ "X-Client": "undici" });
+  });
+
+  it("keeps a forced header after renames, so it cannot be renamed away", async () => {
+    const { applyDispatchHeadersForTest } = await import("open-sse/utils/proxyFetch.js");
+    const out = applyDispatchHeadersForTest(
+      { host: "127.0.0.1" },
+      null,
+      { Host: "custom.example.com" },
+      [{ name: "host", value: "X-Real-Host" }],
+    );
+    // The rename still applies to the original value; the user's Host override
+    // is authoritative and is re-applied last.
+    expect(out).toEqual({ "X-Real-Host": "127.0.0.1", Host: "custom.example.com" });
+  });
+});
+
+describe("applyHeaderRenames — rename rules", () => {
+  it("fixes the casing of a preset header", () => {
+    const headers = { "user-agent": "x" };
+    expect(applyHeaderRenames(headers, [{ name: "user-agent", value: "User-Agent" }])).toEqual({ "User-Agent": "x" });
+  });
+
+  it("renames to a different name", () => {
+    const headers = { "user-agent": "x" };
+    expect(applyHeaderRenames(headers, [{ name: "User-Agent", value: "X-Client" }])).toEqual({ "X-Client": "x" });
+  });
+
+  it("is a no-op when the source header is absent", () => {
+    const headers = { "X-Keep": "1" };
+    expect(applyHeaderRenames(headers, [{ name: "user-agent", value: "User-Agent" }])).toEqual({ "X-Keep": "1" });
+  });
+
+  it("replaces an existing target header instead of duplicating it", () => {
+    const headers = { "user-agent": "from", "x-client": "old" };
+    expect(applyHeaderRenames(headers, [{ name: "user-agent", value: "X-Client" }])).toEqual({ "X-Client": "from" });
+  });
+
+  it("accepts the map shape and skips blank rules", () => {
+    expect(applyHeaderRenames({ a: "1" }, { A: "B", "": "C" })).toEqual({ B: "1" });
+  });
+});
+
+describe("resolveTransportCasing — spellings undici cannot write", () => {
+  it("returns nothing when every transport-owned name is lowercase", () => {
+    expect(resolveTransportCasing({ host: "h", "content-length": "1" }, [])).toEqual({});
+  });
+
+  it("picks up the spelling of a listed custom header", () => {
+    expect(resolveTransportCasing({ Host: "h", Connection: "keep-alive" }, [])).toEqual({
+      host: "Host",
+      connection: "Connection",
+    });
+  });
+
+  it("takes a casing-fix rename rule and ignores a real rename", () => {
+    expect(resolveTransportCasing({}, [{ name: "content-length", value: "Content-Length" }])).toEqual({
+      "content-length": "Content-Length",
+    });
+    expect(resolveTransportCasing({}, [{ name: "host", value: "X-Real-Host" }])).toEqual({});
+  });
+
+  it("lets a rename rule override the listed spelling and clears a lowercase request", () => {
+    expect(resolveTransportCasing({ Host: "h" }, [{ name: "host", value: "HOST" }])).toEqual({ host: "HOST" });
+    expect(resolveTransportCasing({ Host: "h" }, [{ name: "host", value: "host" }])).toEqual({});
   });
 });

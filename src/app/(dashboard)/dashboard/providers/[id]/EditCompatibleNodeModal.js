@@ -22,6 +22,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   });
   const [customHeaders, setCustomHeaders] = useState([]);
   const [fallbackHeaders, setFallbackHeaders] = useState([]);
+  const [renameHeaders, setRenameHeaders] = useState([]);
   const [saving, setSaving] = useState(false);
   const [checkKey, setCheckKey] = useState("");
   const [checkModelId, setCheckModelId] = useState("");
@@ -40,6 +41,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       });
       setCustomHeaders(Array.isArray(node.customHeaders) ? node.customHeaders.map((h) => ({ ...h })) : []);
       setFallbackHeaders(Array.isArray(node.fallbackHeaders) ? node.fallbackHeaders.map((h) => ({ ...h })) : []);
+      setRenameHeaders(Array.isArray(node.renameHeaders) ? node.renameHeaders.map((h) => ({ ...h })) : []);
       setTestPayloadText(JSON.stringify(node.testPayload || DEFAULT_TEST_PAYLOAD, null, 2));
     }
   }, [node, isAnthropic]);
@@ -51,11 +53,20 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
 
   const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
   const isInvalidHeaderName = (name) => name.trim() !== "" && !HEADER_NAME_RE.test(name.trim());
-  const hasInvalidHeader = [...customHeaders, ...fallbackHeaders].some((h) => isInvalidHeaderName(h.name));
+  // Rename rows hold header names on both sides, so `value` is validated too.
+  const hasInvalidHeader =
+    [...customHeaders, ...fallbackHeaders].some((h) => isInvalidHeaderName(h.name))
+    || renameHeaders.some((h) => {
+      const from = h.name.trim();
+      const to = h.value.trim();
+      if (!from && !to) return false;
+      return isInvalidHeaderName(from) || isInvalidHeaderName(to);
+    });
 
-  const rowsFor = (target) => (target === "fallback" ? fallbackHeaders : customHeaders);
+  const rowsFor = (target) => (target === "fallback" ? fallbackHeaders : target === "rename" ? renameHeaders : customHeaders);
   const setRowsFor = (target, updater) => {
     if (target === "fallback") setFallbackHeaders(updater);
+    else if (target === "rename") setRenameHeaders(updater);
     else setCustomHeaders(updater);
   };
 
@@ -87,16 +98,17 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
 
   const formatPersist = (ttl) => (ttl === null || ttl === undefined ? "-" : ttl === 0 ? "Permanent" : `${ttl} min`);
 
-  // Shared table for the primary (Request Headers) and fallback lists.
-  const renderHeaderTable = (target, rows, emptyText, showPersist) => (
+  // Shared table for the Request / Fallback Headers lists and the Rename list
+  // (same row shape: `name` = From, `value` = To for renames).
+  const renderHeaderTable = (target, rows, emptyText, showPersist, labels = {}) => (
     <div className="border border-border-subtle rounded-[10px] overflow-hidden">
       {/* table-fixed keeps columns within the container so the Actions column
           can never be pushed out of view by a long value or "Permanent". */}
       <table className="w-full text-sm table-fixed">
         <thead className="bg-surface-2 text-text-muted">
           <tr>
-            <th className={`text-left font-medium px-3 py-2 ${showPersist ? "w-[28%]" : "w-[32%]"}`}>Name</th>
-            <th className="text-left font-medium px-3 py-2">Value</th>
+            <th className={`text-left font-medium px-3 py-2 ${showPersist ? "w-[28%]" : "w-[32%]"}`}>{labels.from || "Name"}</th>
+            <th className="text-left font-medium px-3 py-2">{labels.to || "Value"}</th>
             {showPersist && <th className="text-left font-medium px-3 py-2 w-[92px]">Persist</th>}
             <th className="text-right font-medium px-3 py-2 w-[96px]">Actions</th>
           </tr>
@@ -161,6 +173,9 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       }
       payload.customHeaders = normalizeRows(customHeaders);
       payload.fallbackHeaders = normalizeRows(fallbackHeaders).map(({ name, value }) => ({ name, value }));
+      payload.renameHeaders = renameHeaders
+        .filter((h) => h.name.trim() !== "" && h.value.trim() !== "")
+        .map((h) => ({ name: h.name.trim(), value: h.value.trim() }));
       await onSave(payload);
     } finally {
       setSaving(false);
@@ -251,6 +266,22 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
             Request Header are always sent. Same tags work here, including <code>{"{forward:Name}"}</code>.
           </p>
         </div>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <label className="text-sm font-medium">Rename Headers</label>
+            <Button type="button" variant="secondary" onClick={() => openAddHeader("rename")}>
+              + Add
+            </Button>
+          </div>
+          {renderHeaderTable("rename", renameHeaders, "No rename rules", false, { from: "From", to: "To" })}
+          <p className="text-xs text-neutral-500">
+            Rewrites the header name right before the request is sent. Matching is
+            case-insensitive; the <code>To</code> spelling is exactly what upstream receives,
+            so <code>user-agent → User-Agent</code> only fixes casing while{' '}
+            <code>user-agent → X-Client</code> renames it. A rule whose <code>From</code> header
+            is absent does nothing.
+          </p>
+        </div>
         <div className="flex gap-2">
           <Input
             label="API Key (for Check)"
@@ -314,7 +345,8 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
             .map((h) => h.name.trim().toLowerCase())}
           onSubmit={submitHeaderForm}
           onClose={closeHeaderForm}
-          showPersist={headerForm.target !== "fallback"}
+          showPersist={headerForm.target === "custom"}
+          variant={headerForm.target === "rename" ? "rename" : "header"}
         />
       </div>
     </Modal>
@@ -333,6 +365,9 @@ EditCompatibleNodeModal.propTypes = {
       PropTypes.shape({ name: PropTypes.string, value: PropTypes.string, ttlMinutes: PropTypes.number })
     ),
     fallbackHeaders: PropTypes.arrayOf(
+      PropTypes.shape({ name: PropTypes.string, value: PropTypes.string })
+    ),
+    renameHeaders: PropTypes.arrayOf(
       PropTypes.shape({ name: PropTypes.string, value: PropTypes.string })
     ),
     testPayload: PropTypes.object,

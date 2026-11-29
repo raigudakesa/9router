@@ -113,3 +113,52 @@ describe("customHeaders propagation", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("renameHeaders propagation", () => {
+  it("PUT stores renameHeaders on the node and fans out to existing connections", async () => {
+    const ctx = await setup(); cleanup = ctx.cleanup;
+    const node = await ctx.createProviderNode({
+      id: "openai-compatible-chat-r1", type: "openai-compatible",
+      name: "R", prefix: "r1", apiType: "chat", baseUrl: "https://x/v1",
+    });
+    await ctx.POST_CONN(connReq(node.id));
+
+    const res = await ctx.PUT(putReq({
+      name: "R", prefix: "r1", apiType: "chat", baseUrl: "https://x/v1",
+      renameHeaders: [{ name: "user-agent", value: "User-Agent" }],
+    }), { params: Promise.resolve({ id: node.id }) });
+    expect(res.status).toBe(200);
+
+    const stored = await ctx.getProviderNodeById(node.id);
+    expect(stored.renameHeaders).toEqual([{ name: "user-agent", value: "User-Agent" }]);
+
+    const conns = await ctx.getProviderConnections({ provider: node.id });
+    expect(conns[0].providerSpecificData.renameHeaders).toEqual([{ name: "user-agent", value: "User-Agent" }]);
+  });
+
+  it("new connections inherit node.renameHeaders", async () => {
+    const ctx = await setup(); cleanup = ctx.cleanup;
+    const node = await ctx.createProviderNode({
+      id: "openai-compatible-chat-r2", type: "openai-compatible",
+      name: "R", prefix: "r2", apiType: "chat", baseUrl: "https://x/v1",
+      renameHeaders: [{ name: "user-agent", value: "X-Client" }],
+    });
+    const res = await ctx.POST_CONN(connReq(node.id));
+    expect(res.status).toBe(201);
+    const conns = await ctx.getProviderConnections({ provider: node.id });
+    expect(conns[0].providerSpecificData.renameHeaders).toEqual([{ name: "user-agent", value: "X-Client" }]);
+  });
+
+  it("PUT with an invalid rename target → 400", async () => {
+    const ctx = await setup(); cleanup = ctx.cleanup;
+    const node = await ctx.createProviderNode({
+      id: "openai-compatible-chat-r3", type: "openai-compatible",
+      name: "R", prefix: "r3", apiType: "chat", baseUrl: "https://x/v1",
+    });
+    const res = await ctx.PUT(putReq({
+      name: "R", prefix: "r3", apiType: "chat", baseUrl: "https://x/v1",
+      renameHeaders: [{ name: "user-agent", value: "Bad Header" }],
+    }), { params: Promise.resolve({ id: node.id }) });
+    expect(res.status).toBe(400);
+  });
+});

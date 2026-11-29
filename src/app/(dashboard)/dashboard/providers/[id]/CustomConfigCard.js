@@ -5,8 +5,10 @@ import PropTypes from "prop-types";
 import { Card, Badge } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
 
-// Mirrors the server-side gate in /api/providers/[id]/overrides — client check is UX only
-const BLOCKED_HEADERS = ["host", "content-length", "content-type", "connection", "transfer-encoding", "authorization", "cookie"];
+// Mirrors the server-side gate in /api/providers/[id]/overrides — client check is UX only.
+// `host` and `connection` are user-settable; `content-length`'s value is always
+// the real body length (the name is accepted, the value is recomputed).
+const BLOCKED_HEADERS = ["content-type", "transfer-encoding", "authorization", "cookie"];
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
 
 export default function CustomConfigCard({ providerId }) {
@@ -144,7 +146,9 @@ export default function CustomConfigCard({ providerId }) {
 
           <p className="mt-2 text-xs text-text-muted">
             Value <code>{"{remove}"}</code> deletes a header, including ones the HTTP client adds
-            itself (e.g. <code>sec-fetch-mode</code>).
+            itself (e.g. <code>sec-fetch-mode</code>). <code>host</code> and <code>connection</code> are
+            sent as entered; <code>content-length</code> keeps only the name — its value always
+            matches the body sent.
           </p>
 
           <div className="mt-3 flex items-center justify-between gap-2">

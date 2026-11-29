@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeCustomHeaders } from "@/lib/customHeaders.js";
+import { normalizeCustomHeaders, normalizeRenameHeaders } from "@/lib/customHeaders.js";
 
 describe("normalizeCustomHeaders", () => {
   it("passes valid headers through, trimming names", () => {
@@ -54,5 +54,41 @@ describe("normalizeCustomHeaders — ttlMinutes", () => {
       expect(error).toBeNull();
       expect(headers[0].ttlMinutes).toBeNull();
     }
+  });
+});
+
+describe("normalizeRenameHeaders", () => {
+  it("keeps both sides verbatim (casing is meaningful)", () => {
+    const { headers, error } = normalizeRenameHeaders([{ name: " user-agent ", value: " User-Agent " }]);
+    expect(error).toBeNull();
+    expect(headers).toEqual([{ name: "user-agent", value: "User-Agent" }]);
+  });
+
+  it("dedupes by From, last wins", () => {
+    const { headers } = normalizeRenameHeaders([
+      { name: "User-Agent", value: "X-A" },
+      { name: "user-agent", value: "X-B" },
+    ]);
+    expect(headers).toEqual([{ name: "user-agent", value: "X-B" }]);
+  });
+
+  it("drops fully blank rows", () => {
+    expect(normalizeRenameHeaders([{ name: " ", value: " " }]).headers).toEqual([]);
+  });
+
+  it("rejects an invalid From name", () => {
+    const { headers, error } = normalizeRenameHeaders([{ name: "Bad Header", value: "X" }]);
+    expect(error).toBeTruthy();
+    expect(headers).toEqual([]);
+  });
+
+  it("rejects an invalid To name", () => {
+    const { headers, error } = normalizeRenameHeaders([{ name: "X", value: "Bad Header" }]);
+    expect(error).toBeTruthy();
+    expect(headers).toEqual([]);
+  });
+
+  it("non-array input → none, no error", () => {
+    expect(normalizeRenameHeaders(undefined)).toEqual({ headers: [], error: null });
   });
 });

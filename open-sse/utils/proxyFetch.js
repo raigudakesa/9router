@@ -11,6 +11,8 @@ import {
 } from "../config/runtimeConfig.js";
 import { dbg } from "./debugLog.js";
 import { ensureClaudeCliVersion, applyClaudeCliVersion } from "./claudeCliVersion.js";
+import { applyHeaderRenames } from "./headerTemplate.js";
+import { nodeHttpRequest, supportsRawTransport } from "./nodeTransport.js";
 
 const CLAUDE_UA_PROBE = /claude-cli\/\d/;
 function hasClaudeCliHeader(headers) {
@@ -62,17 +64,42 @@ function stripHeaders(headers, names) {
 
 export const stripHeadersForTest = stripHeaders;
 
-// Wrap a dispatcher so headers fetch injects itself (sec-fetch-mode, the default
-// accept, accept-language) are stripped on the way out. undici sets those after
-// our header set is handed to fetch, so deleting them from `options.headers`
-// cannot work — the dispatch payload is the last point we control.
-function withHeaderStrip(dispatcher, names) {
-  if (!dispatcher || !names?.length) return dispatcher;
+// Final header set for one dispatch. Three transport realities live here:
+// - names fetch injects itself (sec-fetch-mode, the default accept,
+//   accept-language, user-agent) exist only at the dispatch payload, so a
+//   user rename targeting them has to be applied here, not in buildHeaders;
+// - `host` is deleted from fetch's header list before dispatch, so a user value
+//   can only be put back here;
+// - renaming/forcing must replace case-insensitively: the payload is lowercased
+//   and leaving `host` beside a forced `Host` makes undici throw.
+export function applyDispatchHeaders(headers, names, force, renames) {
+  let out = headers;
+  if (names?.length) out = stripHeaders(out, names);
+  const forcedNames = force ? Object.keys(force) : [];
+  const hasRenames = Array.isArray(renames) ? renames.length > 0 : !!renames;
+  if (!forcedNames.length && !hasRenames) return out;
+  out = { ...out };
+  if (hasRenames) applyHeaderRenames(out, renames);
+  if (!forcedNames.length) return out;
+  const lowerForced = new Set(forcedNames.map((n) => n.toLowerCase()));
+  for (const key of Object.keys(out)) if (lowerForced.has(key.toLowerCase())) delete out[key];
+  return { ...out, ...force };
+}
+
+export const applyDispatchHeadersForTest = applyDispatchHeaders;
+
+// Wrap a dispatcher so the dispatch payload gets the final header treatment
+// above. undici sets sec-fetch-mode / the default accept / accept-language /
+// user-agent after our header set is handed to fetch, so deleting them from
+// `options.headers` cannot work.
+function withHeaderStrip(dispatcher, names, force, renames) {
+  const hasRenames = Array.isArray(renames) ? renames.length > 0 : !!renames;
+  if (!dispatcher || (!names?.length && !force && !hasRenames)) return dispatcher;
   return new Proxy(dispatcher, {
     get(target, prop) {
       if (prop === "dispatch") {
         return (opts, handlers) => target.dispatch(
-          opts?.headers ? { ...opts, headers: stripHeaders(opts.headers, names) } : opts,
+          opts?.headers ? { ...opts, headers: applyDispatchHeaders(opts.headers, names, force, renames) } : opts,
           handlers,
         );
       }
@@ -478,11 +505,21 @@ function isBodyReplaySafe(body) {
 
 async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = false) {
   const strip = options?._stripHeaders;
+  const force = options?._forceHeaders;
+  const renames = options?._renameHeaders;
+  const casing = options?._headerCasing;
+  // undici's HTTP/1 writer hardcodes lowercase for host/connection/content-length;
+  // a user-chosen spelling of one of them only survives on Node's own http stack.
+  if (casing && !options.directFetch && supportsRawTransport(options.body)) {
+    return await rawNodeTransport(url, options, proxyUrl, casing);
+  }
   try {
     // Protocol adapters may need Node's HTTP/1 transport on the direct path.
     // Keep proxy/no-proxy resolution and strict-proxy enforcement here.
-    if (!proxyUrl && options.directFetch) return await options.directFetch(url, { ...options, headers: stripHeaders(options.headers, strip) });
-    const dispatcher = withHeaderStrip(await getDispatcher(proxyUrl, false, forceFreshSocket), strip);
+    if (!proxyUrl && options.directFetch) {
+      return await options.directFetch(url, { ...options, headers: applyDispatchHeaders(options.headers, strip, force, renames) });
+    }
+    const dispatcher = withHeaderStrip(await getDispatcher(proxyUrl, false, forceFreshSocket), strip, force, renames);
     return await rawFetch(url, { ...options, dispatcher });
   } catch (err) {
     const isStrictSsl = options.strictTls === true || process.env.STRICT_SSL === "true" || process.env.STRICT_SSL === "1";
@@ -492,7 +529,7 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
       }
       // ponytail: in-memory insecure agent fallback for self-signed MITM corporate/antivirus certs
       console.warn(`[ProxyFetch] TLS cert verification failed (${err.cause?.code || err.code}), retrying with insecure TLS: ${url}`);
-      const insecureDispatcher = withHeaderStrip(await getDispatcher(proxyUrl, true, forceFreshSocket), strip);
+      const insecureDispatcher = withHeaderStrip(await getDispatcher(proxyUrl, true, forceFreshSocket), strip, force, renames);
       return await rawFetch(url, { ...options, dispatcher: insecureDispatcher });
     }
 
@@ -509,6 +546,37 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
     ) {
       dbg("FETCH", `stale keep-alive socket (${err.cause?.code || err.code || err.message}), retrying on fresh socket: ${url}`);
       return await fetchWithTlsFallback(url, options, proxyUrl, true);
+    }
+    throw err;
+  }
+}
+
+// Same TLS-cert recovery as the fetch path, for the requests the raw Node
+// transport has to carry.
+async function rawNodeTransport(url, options, proxyUrl, casing) {
+  // Node's writer never injects headers of its own, but the user's strip,
+  // rename and force rules still apply to the set it writes.
+  const headers = applyDispatchHeaders(
+    options.headers,
+    options?._stripHeaders,
+    options?._forceHeaders,
+    options?._renameHeaders,
+  );
+  const rawOptions = { ...options, headers };
+  const request = (insecure) =>
+    nodeHttpRequest(url, rawOptions, {
+      proxyUrl,
+      insecure,
+      ecdhCurve: TLS_ECDH_CURVE,
+      casing,
+    });
+  try {
+    return await request(false);
+  } catch (err) {
+    const isStrictSsl = options.strictTls === true || process.env.STRICT_SSL === "true" || process.env.STRICT_SSL === "1";
+    if (!isStrictSsl && isTlsCertError(err)) {
+      console.warn(`[ProxyFetch] TLS cert verification failed (${err.cause?.code || err.code}), retrying with insecure TLS: ${url}`);
+      return await request(true);
     }
     throw err;
   }
@@ -540,8 +608,11 @@ async function createBypassRequest(parsedUrl, realIP, options) {
         path: parsedUrl.pathname + parsedUrl.search,
         method: options.method || "POST",
         headers: {
-          ...options.headers,
-          Host: parsedUrl.hostname,
+          ...applyDispatchHeaders(options.headers, options._stripHeaders, null, options._renameHeaders),
+          // A user-chosen Host (already pulled out of the fetch set) wins over
+          // the request URL's; DNS-bypass dials by IP either way, so this only
+          // changes the Host header on the wire.
+          Host: options._forceHeaders?.Host ?? options._forceHeaders?.host ?? parsedUrl.hostname,
         },
       };
 
@@ -593,7 +664,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
       ? Object.fromEntries(options.headers.entries())
       : { ...(options.headers || {}) };
     const relayHeaders = {
-      ...stripHeaders(baseHeaders, stripNames),
+      ...applyDispatchHeaders(baseHeaders, stripNames, null, options._renameHeaders),
       "x-relay-target": `${parsed.protocol}//${parsed.host}`,
       "x-relay-path": `${parsed.pathname}${parsed.search}`,
     };
@@ -612,7 +683,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
   // keep the undici path below.
   if (proxyUrl && options?.directFetch?.proxyCapable === true) {
     try {
-      const res = await options.directFetch(url, { ...options, headers: stripHeaders(options.headers, stripNames), proxyUrl }, proxyUrl);
+      const res = await options.directFetch(url, { ...options, headers: applyDispatchHeaders(options.headers, stripNames, options._forceHeaders, options._renameHeaders), proxyUrl }, proxyUrl);
       // Reported only after the adapter that holds the tunnel returned.
       const via = res?.headers?.get?.("x-9r-proxy-via");
       dbg("PROXY", `PROXY ROUTING VERIFIED | ${safeTargetHost(targetUrl)} | transport=adapter | proxy=${via || safeProxyHost(proxyUrl)} | status=${res?.status}`);

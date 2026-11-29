@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createProviderNode, getProviderNodes } from "@/models";
-import { normalizeCustomHeaders, normalizeFallbackHeaders } from "@/lib/customHeaders.js";
+import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders } from "@/lib/customHeaders.js";
 import { OPENAI_COMPATIBLE_PREFIX, ANTHROPIC_COMPATIBLE_PREFIX, CUSTOM_EMBEDDING_PREFIX } from "@/shared/constants/providers";
 import { generateId } from "@/shared/utils";
 
@@ -51,6 +51,10 @@ export async function POST(request) {
     if (fallbackError) {
       return NextResponse.json({ error: fallbackError }, { status: 400 });
     }
+    const { headers: renameHeaders, error: renameError } = normalizeRenameHeaders(body.renameHeaders);
+    if (renameError) {
+      return NextResponse.json({ error: renameError }, { status: 400 });
+    }
 
     // Determine type
     const nodeType = type || "openai-compatible";
@@ -69,6 +73,7 @@ export async function POST(request) {
         name: name.trim(),
         customHeaders,
         fallbackHeaders,
+        renameHeaders,
       });
       return NextResponse.json({ node }, { status: 201 });
     }
@@ -88,6 +93,7 @@ export async function POST(request) {
         name: name.trim(),
         customHeaders,
         fallbackHeaders,
+        renameHeaders,
       });
       return NextResponse.json({ node }, { status: 201 });
     }
@@ -108,6 +114,7 @@ export async function POST(request) {
         name: name.trim(),
         customHeaders,
         fallbackHeaders,
+        renameHeaders,
       });
       return NextResponse.json({ node }, { status: 201 });
     }

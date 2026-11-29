@@ -243,7 +243,93 @@ export function applyHeaderOverrides(headers, overrides) {
   }
   return headers;
 }
-// Names whose value is the {remove} directive, from either shape we store:
+// Header names the transport owns, not the user:
+// - `Host` is deleted from fetch's header list right before dispatch, so a user
+//   value can only be applied on the dispatch payload (applyDispatchHeaders).
+// - `Content-Length` is always recomputed from the bytes actually written; a
+//   user value would make undici reject the request as a length mismatch.
+// Both may be listed by the user (the name is accepted); only a content-length
+// value is discarded, and the transport reapplies the true one.
+const TRANSPORT_FORCED_HEADERS = new Set(["host"]);
+const TRANSPORT_COMPUTED_HEADERS = new Set(["content-length"]);
+
+// Pull transport-owned headers out of a built header set, returning the
+// name→value map the dispatcher must re-apply, and handing content-length back
+// to fetch so it writes the real length. Mutates `headers` (the fetch set).
+export function splitTransportHeaders(headers) {
+  const force = {};
+  for (const name of Object.keys(headers || {})) {
+    const lower = name.toLowerCase();
+    if (TRANSPORT_COMPUTED_HEADERS.has(lower)) {
+      delete headers[name];
+      continue;
+    }
+    if (!TRANSPORT_FORCED_HEADERS.has(lower)) continue;
+    const value = headers[name];
+    delete headers[name];
+    if (typeof value === "string" && value.trim()) force[name] = value;
+  }
+  return force;
+}
+// Rename rules: [{name: from, value: to}] (or {from: to}) rewrites the header
+// name on the final set, keeping precedence order intact. A rule whose `from`
+// is absent is a no-op, so a rename never invents a header. Renaming a name to
+// itself only fixes its casing.
+export function applyHeaderRenames(headers, renames) {
+  if (!headers || !renames) return headers;
+  const rules = Array.isArray(renames)
+    ? renames.filter((r) => r && typeof r.name === "string" && typeof r.value === "string")
+        .map((r) => [r.name.trim(), r.value.trim()])
+    : Object.entries(renames).map(([from, to]) => [String(from).trim(), String(to).trim()]);
+
+  for (const [from, to] of rules) {
+    if (!from || !to) continue;
+    const sourceKey = Object.keys(headers).find((k) => k.toLowerCase() === from.toLowerCase());
+    if (sourceKey === undefined) continue;
+    const value = headers[sourceKey];
+    delete headers[sourceKey];
+    const targetKey = Object.keys(headers).find((k) => k.toLowerCase() === to.toLowerCase());
+    if (targetKey !== undefined) delete headers[targetKey];
+    headers[to] = value;
+  }
+  return headers;
+}
+// Names undici's HTTP/1 writer always emits lowercase (client-h1.js): it reads
+// their values into request.host / request.contentLength / a connection flag
+// and writes its own literal, so the caller's spelling can never reach the
+// wire through a fetch dispatcher. A user-chosen spelling for any of them
+// requires the raw Node transport (nodeTransport.js).
+export const TRANSPORT_CASE_NAMES = new Set(["host", "connection", "content-length"]);
+
+// Spelling to use on the wire for those names. A rename rule counts only when
+// it is a casing fix (`host → Host`): the transport owns the value, so renaming
+// one of these to an unrelated name cannot be honored by either writer. Only
+// names whose spelling is not lowercase are returned — an empty map means the
+// ordinary fetch path already produces exactly what the user asked for.
+export function resolveTransportCasing(headers, renames) {
+  const casing = {};
+  for (const name of Object.keys(headers || {})) {
+    const lower = name.toLowerCase();
+    if (TRANSPORT_CASE_NAMES.has(lower) && name !== lower) casing[lower] = name;
+  }
+  const rules = Array.isArray(renames)
+    ? renames
+    : renames && typeof renames === "object"
+      ? Object.entries(renames).map(([name, value]) => ({ name, value }))
+      : [];
+  for (const rule of rules) {
+    if (!rule || typeof rule.name !== "string" || typeof rule.value !== "string") continue;
+    const from = rule.name.trim().toLowerCase();
+    const to = rule.value.trim();
+    if (!TRANSPORT_CASE_NAMES.has(from) || to.toLowerCase() !== from) continue;
+    // Lowercase is what the ordinary fetch path already writes, so there is
+    // nothing to override (and no reason to leave that path).
+    if (to === from) delete casing[from];
+    else casing[from] = to;
+  }
+  return casing;
+}
+
 // node customHeaders rows ([{name, value}]) or a provider override map
 // ({name: value}). Used to strip headers that only exist after fetch injects
 // them (sec-fetch-mode, the default accept) — those cannot be deleted from the

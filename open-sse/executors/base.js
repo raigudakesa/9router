@@ -4,7 +4,7 @@ import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { dbg } from "../utils/debugLog.js";
 import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
-import { applyHeaderOverrides, collectRemoveHeaders } from "../utils/headerTemplate.js";
+import { applyHeaderOverrides, collectRemoveHeaders, splitTransportHeaders, resolveTransportCasing } from "../utils/headerTemplate.js";
 
 /**
  * BaseExecutor - Base class for provider executors
@@ -142,6 +142,19 @@ export class BaseExecutor {
         ...collectRemoveHeaders(credentials?.providerSpecificData?.customHeaders),
         ...collectRemoveHeaders(credentials?.providerSpecificData?.fallbackHeaders),
       ];
+      // Rename rules are handed to the transport as well: a rename targeting a
+      // header fetch injects itself (user-agent) only matches on the payload.
+      const renameHeadersForTransport = credentials?.providerSpecificData?.renameHeaders || [];
+      // `host`, `connection` and `content-length` are written by undici's HTTP/1
+      // stack with a hardcoded lowercase spelling, so a user-chosen casing (or a
+      // rename rule) for one of them needs the raw Node transport instead.
+      // Derived before the split, which removes host and content-length.
+      const headerCasing = resolveTransportCasing(headers, renameHeadersForTransport);
+      // Names the transport owns can't ride the header set: fetch deletes `host`
+      // before dispatch, and a user `content-length` would make undici reject the
+      // request. Drop them here; the dispatcher reapplies `host` from the user's
+      // value and fetch writes the true content-length for the body it sends.
+      const transportHeaders = splitTransportHeaders(headers);
 
       if (!retryAttemptsByUrl[urlIndex]) retryAttemptsByUrl[urlIndex] = 0;
 
@@ -167,6 +180,12 @@ export class BaseExecutor {
           // fingerprint) override the direct path; proxies still take priority.
           ...(directFetch ? { directFetch } : {}),
           ...(stripHeaders.length ? { _stripHeaders: stripHeaders } : {}),
+          ...(Object.keys(transportHeaders).length ? { _forceHeaders: transportHeaders } : {}),
+          // Renames run again at dispatch: headers fetch injects itself
+          // (user-agent, sec-fetch-mode) never reach buildHeaders, so a rename
+          // targeting them only exists on the final payload.
+          ...(renameHeadersForTransport.length ? { _renameHeaders: renameHeadersForTransport } : {}),
+          ...(Object.keys(headerCasing).length ? { _headerCasing: headerCasing } : {}),
         }, effectiveProxyOptions);
         clearTimeout(connectTimer);
         const ct = response.headers?.get?.("content-type") || "";

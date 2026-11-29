@@ -142,6 +142,7 @@ export async function POST(request) {
         nodeName: node.name,
         ...(node.customHeaders !== undefined ? { customHeaders: node.customHeaders } : {}),
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
+        ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
       };
     } else if (isAnthropicCompatibleProvider(provider)) {
       const node = await getProviderNodeById(provider);
@@ -154,6 +155,7 @@ export async function POST(request) {
         nodeName: node.name,
         ...(node.customHeaders !== undefined ? { customHeaders: node.customHeaders } : {}),
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
+        ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
       };
     } else if (isCustomEmbeddingProvider(provider)) {
       const node = await getProviderNodeById(provider);
@@ -166,6 +168,7 @@ export async function POST(request) {
         nodeName: node.name,
         ...(node.customHeaders !== undefined ? { customHeaders: node.customHeaders } : {}),
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
+        ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
       };
     }
 

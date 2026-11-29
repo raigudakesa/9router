@@ -10,19 +10,17 @@ const MAX_HEADERS = 20;
 const MAX_HEADER_VALUE_LENGTH = 8192;
 // RFC 7230 token subset: letters, digits, hyphen (no spaces, no unicode)
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
-// Request-structure / auth headers a user override must never touch
+// Auth / body-shape headers a user override must never touch. `host`,
+// `connection` and `content-length` are allowed: the transport re-applies them
+// from the user's value (host) or from the real body (content-length).
 const BLOCKED_HEADERS = new Set([
-  "host",
-  "content-length",
   "content-type",
-  "connection",
   "transfer-encoding",
   "authorization",
   "cookie",
 ]);
 
 /**
- * Validate + normalize an override payload. Returns { override } or { error }.
  * An override with no headers is normalized to null (= delete).
  */
 function normalizeOverride({ headers }) {
