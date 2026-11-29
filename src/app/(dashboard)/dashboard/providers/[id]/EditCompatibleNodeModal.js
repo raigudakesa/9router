@@ -30,6 +30,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   const [validationResult, setValidationResult] = useState(null);
   const [headerForm, setHeaderForm] = useState({ open: false, mode: "add", index: null, target: "custom" });
   const [testPayloadText, setTestPayloadText] = useState("");
+  const [forceTls13Ciphers, setForceTls13Ciphers] = useState(false);
 
   useEffect(() => {
     if (node) {
@@ -43,6 +44,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       setFallbackHeaders(Array.isArray(node.fallbackHeaders) ? node.fallbackHeaders.map((h) => ({ ...h })) : []);
       setRenameHeaders(Array.isArray(node.renameHeaders) ? node.renameHeaders.map((h) => ({ ...h })) : []);
       setTestPayloadText(JSON.stringify(node.testPayload || DEFAULT_TEST_PAYLOAD, null, 2));
+      setForceTls13Ciphers(node.forceTls13Ciphers === true);
     }
   }, [node, isAnthropic]);
 
@@ -170,6 +172,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       }
       if (!isAnthropic) {
         payload.testPayload = testPayloadValue;
+        payload.forceTls13Ciphers = forceTls13Ciphers;
       }
       payload.customHeaders = normalizeRows(customHeaders);
       payload.fallbackHeaders = normalizeRows(fallbackHeaders).map(({ name, value }) => ({ name, value }));
@@ -194,6 +197,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
           type: isAnthropic ? "anthropic-compatible" : "openai-compatible",
           modelId: checkModelId.trim() || undefined,
           testPayload: isAnthropic ? undefined : testPayloadValue,
+          forceTls13Ciphers,
         }),
       });
       const data = await res.json();
@@ -328,6 +332,24 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
             )}
           </div>
         )}
+        {!isAnthropic && (
+          <div className="flex flex-col gap-1">
+            <label className="flex items-start gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={forceTls13Ciphers}
+                onChange={(e) => setForceTls13Ciphers(e.target.checked)}
+                className="w-3.5 h-3.5 accent-primary cursor-pointer shrink-0 mt-0.5"
+              />
+              <span className="text-sm font-medium">Direct TLS fingerprint</span>
+            </label>
+            <p className="text-xs text-neutral-500">
+              Offer only TLS&nbsp;1.3 cipher suites on the direct path (proxies keep their own
+              handshake); &quot;Check&quot; above uses the same fingerprint. An upstream that
+              cannot negotiate TLS&nbsp;1.3 fails to connect.
+            </p>
+          </div>
+        )}
         <div className="flex gap-2">
           <Button onClick={handleSubmit} fullWidth disabled={!formData.name.trim() || !formData.prefix.trim() || !formData.baseUrl.trim() || saving || hasInvalidHeader || !!testPayloadError}>
             {saving ? "Saving..." : "Save"}
@@ -371,6 +393,7 @@ EditCompatibleNodeModal.propTypes = {
       PropTypes.shape({ name: PropTypes.string, value: PropTypes.string })
     ),
     testPayload: PropTypes.object,
+    forceTls13Ciphers: PropTypes.bool,
   }),
   onSave: PropTypes.func.isRequired,
   onClose: PropTypes.func.isRequired,

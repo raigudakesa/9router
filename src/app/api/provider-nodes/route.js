@@ -74,6 +74,7 @@ export async function POST(request) {
         customHeaders,
         fallbackHeaders,
         renameHeaders,
+        forceTls13Ciphers: body.forceTls13Ciphers === true,
       });
       return NextResponse.json({ node }, { status: 201 });
     }
@@ -115,6 +116,7 @@ export async function POST(request) {
         customHeaders,
         fallbackHeaders,
         renameHeaders,
+        forceTls13Ciphers: body.forceTls13Ciphers === true,
       });
       return NextResponse.json({ node }, { status: 201 });
     }

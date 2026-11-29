@@ -410,30 +410,47 @@ function buildProxyAgentOptions(uri, forceInsecure = false) {
 // ISP DPI (VN → api.anthropic.com) RSTs Node's default TLS ClientHello curve
 // list; a single curve rewrites the fingerprint enough to pass. Empirically:
 // default agent = ECONNRESET 100%, X25519 = through 100%.
-const TLS_ECDH_CURVE = process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519";
+export const TLS_ECDH_CURVE = process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519";
+
+// TLS 1.3-only ClientHello: offering no legacy (TLS 1.2) suite makes the handshake
+// fingerprint stop looking like a stock Node client. Opt-in per connection
+// (providerSpecificData.forceTls13Ciphers), on the direct path only.
+export const TLS1_3_CIPHERS = ["TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256", "TLS_AES_128_GCM_SHA256"];
+
+// The point is to offer NOTHING else, so no default suites come back on top even
+// when the global min version still allows TLS 1.2 — mixing them in restores the
+// stock client fingerprint. Returns the colon-joined string `ciphers` needs.
+export function tls13CipherList() {
+  return TLS1_3_CIPHERS.join(":");
+}
 
 // autoSelectFamilyAttemptTimeout = happy eyeballs (RFC 8305): race both address
 // families, fall over in 250ms — replaces the old global ipv4first flag, which fixed
 // one broken-family network by breaking the other (see claude-code#20240).
 // requestTls must stay TLS-options-only (connect-level options belong in `connect`).
 const EYEBALLS_CONNECT = { autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 250 };
-function buildConnectOptions(insecure) {
-  return { ...EYEBALLS_CONNECT, ecdhCurve: TLS_ECDH_CURVE, ...(insecure ? { rejectUnauthorized: false } : {}) };
+function buildConnectOptions(insecure, tls13Ciphers) {
+  return {
+    ...EYEBALLS_CONNECT,
+    ecdhCurve: TLS_ECDH_CURVE,
+    // Direct connect options need the colon-joined string form.
+    ...(tls13Ciphers ? { ciphers: tls13CipherList() } : {}),
+    ...(insecure ? { rejectUnauthorized: false } : {}),
+  };
 }
-
 function evictOldest(cacheMap) {
   if (cacheMap.size >= MEMORY_CONFIG.proxyDispatchersMaxSize) {
     cacheMap.delete(cacheMap.keys().next().value);
   }
 }
 
-async function getOrCreateDirectAgent(key, insecure, keepAliveTimeout, keepAliveMaxTimeout) {
+async function getOrCreateDirectAgent(key, insecure, keepAliveTimeout, keepAliveMaxTimeout, tls13Ciphers) {
   const cached = directDispatchers.get(key);
   if (cached) return cached;
   const { Agent } = await import("undici");
   evictOldest(directDispatchers);
   const agent = new Agent({
-    connect: buildConnectOptions(insecure),
+    connect: buildConnectOptions(insecure, tls13Ciphers),
     keepAliveTimeout,
     keepAliveMaxTimeout,
   });
@@ -446,23 +463,24 @@ async function getOrCreateDirectAgent(key, insecure, keepAliveTimeout, keepAlive
  * reusing idle sockets that upstream edges (NVIDIA NIM, Cloudflare) silently
  * dropped without sending a TCP RST.
  */
-export function getDirectDispatcher(insecure = false) {
+export function getDirectDispatcher(insecure = false, tls13Ciphers = false) {
   const { keepAliveTimeout, keepAliveMaxTimeout } = resolveKeepAliveTimeouts();
-  const key = `direct::${insecure ? "insecure" : "secure"}::${keepAliveTimeout}::${keepAliveMaxTimeout}`;
-  return getOrCreateDirectAgent(key, insecure, keepAliveTimeout, keepAliveMaxTimeout);
+  const key = `direct::${insecure ? "insecure" : "secure"}::${keepAliveTimeout}::${keepAliveMaxTimeout}${tls13Ciphers ? "::tls13" : ""}`;
+  return getOrCreateDirectAgent(key, insecure, keepAliveTimeout, keepAliveMaxTimeout, tls13Ciphers);
 }
 
 /**
  * No-keep-alive retry dispatcher (`keepAliveTimeout: 1ms`) — guarantees a fresh
  * TCP/TLS connection after a poisoned pooled socket or a connect timeout.
  */
-export function getFreshRetryDispatcher(insecure = false) {
-  const key = `fresh::${insecure ? "insecure" : "secure"}`;
+export function getFreshRetryDispatcher(insecure = false, tls13Ciphers = false) {
+  const key = `fresh::${insecure ? "insecure" : "secure"}${tls13Ciphers ? "::tls13" : ""}`;
   return getOrCreateDirectAgent(
     key,
     insecure,
     FRESH_RETRY_KEEPALIVE_TIMEOUT_MS,
-    FRESH_RETRY_KEEPALIVE_TIMEOUT_MS
+    FRESH_RETRY_KEEPALIVE_TIMEOUT_MS,
+    tls13Ciphers
   );
 }
 
@@ -471,10 +489,10 @@ export function getFreshRetryDispatcher(insecure = false) {
  * Always returns a dispatcher — the direct path needs the custom Agent too,
  * otherwise the default global agent's ClientHello gets RST-ed by DPI.
  */
-async function getDispatcher(proxyUrl, insecure = false, forceFreshSocket = false) {
+async function getDispatcher(proxyUrl, insecure = false, forceFreshSocket = false, tls13Ciphers = false) {
   const normalized = normalizeProxyUrl(proxyUrl);
   if (!normalized) {
-    return forceFreshSocket ? getFreshRetryDispatcher(insecure) : getDirectDispatcher(insecure);
+    return forceFreshSocket ? getFreshRetryDispatcher(insecure, tls13Ciphers) : getDirectDispatcher(insecure, tls13Ciphers);
   }
 
   const key = `${normalized}::${insecure ? "insecure" : "secure"}`;
@@ -508,10 +526,11 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
   const force = options?._forceHeaders;
   const renames = options?._renameHeaders;
   const casing = options?._headerCasing;
+  const tls13Ciphers = options?._tls13Ciphers === true;
   // undici's HTTP/1 writer hardcodes lowercase for host/connection/content-length;
   // a user-chosen spelling of one of them only survives on Node's own http stack.
   if (casing && !options.directFetch && supportsRawTransport(options.body)) {
-    return await rawNodeTransport(url, options, proxyUrl, casing);
+    return await rawNodeTransport(url, options, proxyUrl, casing, tls13Ciphers);
   }
   try {
     // Protocol adapters may need Node's HTTP/1 transport on the direct path.
@@ -519,7 +538,7 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
     if (!proxyUrl && options.directFetch) {
       return await options.directFetch(url, { ...options, headers: applyDispatchHeaders(options.headers, strip, force, renames) });
     }
-    const dispatcher = withHeaderStrip(await getDispatcher(proxyUrl, false, forceFreshSocket), strip, force, renames);
+    const dispatcher = withHeaderStrip(await getDispatcher(proxyUrl, false, forceFreshSocket, tls13Ciphers), strip, force, renames);
     return await rawFetch(url, { ...options, dispatcher });
   } catch (err) {
     const isStrictSsl = options.strictTls === true || process.env.STRICT_SSL === "true" || process.env.STRICT_SSL === "1";
@@ -529,7 +548,7 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
       }
       // ponytail: in-memory insecure agent fallback for self-signed MITM corporate/antivirus certs
       console.warn(`[ProxyFetch] TLS cert verification failed (${err.cause?.code || err.code}), retrying with insecure TLS: ${url}`);
-      const insecureDispatcher = withHeaderStrip(await getDispatcher(proxyUrl, true, forceFreshSocket), strip, force, renames);
+      const insecureDispatcher = withHeaderStrip(await getDispatcher(proxyUrl, true, forceFreshSocket, tls13Ciphers), strip, force, renames);
       return await rawFetch(url, { ...options, dispatcher: insecureDispatcher });
     }
 
@@ -553,7 +572,7 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
 
 // Same TLS-cert recovery as the fetch path, for the requests the raw Node
 // transport has to carry.
-async function rawNodeTransport(url, options, proxyUrl, casing) {
+async function rawNodeTransport(url, options, proxyUrl, casing, tls13Ciphers) {
   // Node's writer never injects headers of its own, but the user's strip,
   // rename and force rules still apply to the set it writes.
   const headers = applyDispatchHeaders(
@@ -568,6 +587,7 @@ async function rawNodeTransport(url, options, proxyUrl, casing) {
       proxyUrl,
       insecure,
       ecdhCurve: TLS_ECDH_CURVE,
+      tls13Ciphers,
       casing,
     });
   try {
@@ -605,7 +625,8 @@ async function createBypassRequest(parsedUrl, realIP, options) {
         // all public-CA-issued (Google / GitHub / AWS / Cursor) so default
         // verification works without any extra trust store.
         servername: parsedUrl.hostname,
-        path: parsedUrl.pathname + parsedUrl.search,
+        // Bypass dials TLS itself, so the connection-level fingerprint applies here too.
+        ...(options._tls13Ciphers ? { ciphers: tls13CipherList() } : {}),
         method: options.method || "POST",
         headers: {
           ...applyDispatchHeaders(options.headers, options._stripHeaders, null, options._renameHeaders),
@@ -680,10 +701,11 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
   // cannot use an undici dispatcher: they must drive the proxy themselves.
   // Only adapters that declare `proxyCapable` opt in — any other adapter
   // ignores the proxy URL and would leave over the direct interface, so they
-  // keep the undici path below.
+  // Set by the executor from providerSpecificData.forceTls13Ciphers.
+  const tlsOptions = options;
   if (proxyUrl && options?.directFetch?.proxyCapable === true) {
     try {
-      const res = await options.directFetch(url, { ...options, headers: applyDispatchHeaders(options.headers, stripNames, options._forceHeaders, options._renameHeaders), proxyUrl }, proxyUrl);
+      const res = await tlsOptions.directFetch(url, { ...options, headers: applyDispatchHeaders(options.headers, stripNames, options._forceHeaders, options._renameHeaders), proxyUrl }, proxyUrl);
       // Reported only after the adapter that holds the tunnel returned.
       const via = res?.headers?.get?.("x-9r-proxy-via");
       dbg("PROXY", `PROXY ROUTING VERIFIED | ${safeTargetHost(targetUrl)} | transport=adapter | proxy=${via || safeProxyHost(proxyUrl)} | status=${res?.status}`);
@@ -701,7 +723,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
     if (proxyUrl) {
       // Proxy resolves DNS externally (not affected by /etc/hosts) — use proxy directly
       try {
-        return await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket);
+        return await fetchWithTlsFallback(url, tlsOptions, proxyUrl, forceFreshSocket);
       } catch (proxyError) {
         if (proxyOptions?.strictProxy === true) {
           throw new Error(`[ProxyFetch] Proxy required but failed (strictProxy=true): ${proxyError.message}`);
@@ -713,7 +735,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
     try {
       const parsedUrl = new URL(targetUrl);
       const realIP = await resolveRealIP(parsedUrl.hostname);
-      if (realIP) return await createBypassRequest(parsedUrl, realIP, options);
+      if (realIP) return await createBypassRequest(parsedUrl, realIP, tlsOptions);
     } catch (error) {
       console.warn(`[ProxyFetch] MITM bypass failed: ${error.message}`);
     }
@@ -721,14 +743,14 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
 
   if (proxyUrl) {
     try {
-      return await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket);
+      return await fetchWithTlsFallback(url, tlsOptions, proxyUrl, forceFreshSocket);
     } catch (proxyError) {
       // If strictProxy is enabled, fail hard instead of falling back to direct
       if (proxyOptions?.strictProxy === true) {
         throw new Error(`[ProxyFetch] Proxy required but failed (strictProxy=true): ${proxyError.message}`);
       }
       console.warn(`[ProxyFetch] Proxy failed, falling back to direct: ${proxyError.message}`);
-      return fetchWithTlsFallback(url, options, null, forceFreshSocket);
+      return fetchWithTlsFallback(url, tlsOptions, null, forceFreshSocket);
     }
   }
 
@@ -752,7 +774,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
 
   // got-scraping disabled — use native fetch directly
   // (Re-enable per-host by wrapping with tryGotScrapingFetch when needed)
-  return fetchWithTlsFallback(url, options, null, forceFreshSocket);
+  return fetchWithTlsFallback(url, tlsOptions, null, forceFreshSocket);
 }
 
 /**

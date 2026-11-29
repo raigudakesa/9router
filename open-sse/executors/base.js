@@ -179,6 +179,8 @@ export class BaseExecutor {
           // Protocol adapters that need their own transport (opencode's TLS
           // fingerprint) override the direct path; proxies still take priority.
           ...(directFetch ? { directFetch } : {}),
+          // Opt-in per connection: a TLS1.3-only cipher list (no legacy TLS1.2 suites).
+          ...(credentials?.providerSpecificData?.forceTls13Ciphers === true ? { _tls13Ciphers: true } : {}),
           ...(stripHeaders.length ? { _stripHeaders: stripHeaders } : {}),
           ...(Object.keys(transportHeaders).length ? { _forceHeaders: transportHeaders } : {}),
           // Renames run again at dispatch: headers fetch injects itself

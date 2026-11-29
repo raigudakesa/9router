@@ -1,15 +1,50 @@
 import { NextResponse } from "next/server";
+import https from "node:https";
 import { assertPublicUrl } from "@/shared/utils/ssrfGuard.js";
 import { isLocalRequest } from "@/dashboardGuard";
+import { TLS_ECDH_CURVE, tls13CipherList } from "open-sse/utils/proxyFetch.js";
+
+// Same ClientHello shape as the runtime direct path: the X25519 curve, and the
+// TLS1.3-only suite list when the node opts in.
+const TLS_REQUEST_OPTIONS = (forceTls13Ciphers) => ({
+  ecdhCurve: TLS_ECDH_CURVE,
+  ...(forceTls13Ciphers ? { ciphers: tls13CipherList() } : {}),
+});
+
+// Fetch-shaped response over node:https so a caller can send TLS options; the
+// undici fetch underneath takes none.
+const requestWithTls = (url, options, tlsOptions) => new Promise((resolve, reject) => {
+  const req = https.request(url, { ...options, ...tlsOptions, signal: undefined }, (res) => {
+    const chunks = [];
+    resolve({
+      ok: res.statusCode >= 200 && res.statusCode < 300,
+      status: res.statusCode,
+      text: async () => Buffer.concat(chunks).toString(),
+      json: async () => JSON.parse(Buffer.concat(chunks).toString()),
+      _drained: new Promise((done) => res.on("end", done)),
+    });
+    res.on("data", (chunk) => chunks.push(chunk));
+    res.on("error", () => {});
+  });
+  req.on("error", reject);
+  req.end(options.body);
+});
 
 // Fetch with timeout wrapper
-const fetchWithTimeout = (url, options, timeout = 10000) => {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) => 
-      setTimeout(() => reject(new Error("Request timeout")), timeout)
-    )
-  ]);
+const fetchWithTimeout = async (url, options, tlsOptions, timeout = 10000) => {
+  let timer;
+  try {
+    return await Promise.race([
+      new URL(url).protocol === "https:"
+        ? requestWithTls(url, options, tlsOptions)
+        : fetch(url, options),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Request timeout")), timeout);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 // Validate URL format
@@ -55,7 +90,8 @@ const getChatErrorMessage = (status) => {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { baseUrl, apiKey, type, modelId, testPayload } = body;
+    const { baseUrl, apiKey, type, modelId, testPayload, forceTls13Ciphers } = body;
+    const tlsOptions = TLS_REQUEST_OPTIONS(forceTls13Ciphers === true);
 
     // Custom test payload (node editor): layered over the default probe.
     // `model` stays authoritative so the node's real id is used.
@@ -101,7 +137,7 @@ export async function POST(request) {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({ model: modelId.trim(), input: "ping" })
-      });
+      }, tlsOptions);
       if (embedRes.ok) {
         const data = await embedRes.json().catch(() => null);
         const dims = Array.isArray(data?.data?.[0]?.embedding) ? data.data[0].embedding.length : null;
@@ -133,7 +169,7 @@ export async function POST(request) {
           "anthropic-version": "2023-06-01",
           "Authorization": `Bearer ${apiKey}`
         }
-      });
+      }, tlsOptions);
 
       if (res.ok) return NextResponse.json({ valid: true });
 
@@ -153,7 +189,7 @@ export async function POST(request) {
             "anthropic-version": "2023-06-01"
           },
           body: JSON.stringify(buildProbeBody(modelId))
-        });
+        }, tlsOptions);
         if (chatRes.ok) {
           return NextResponse.json({ valid: true, method: "chat" });
         }
@@ -177,7 +213,7 @@ export async function POST(request) {
       const modelsUrl = `${baseUrl.replace(/\/$/, "")}/models`;
       const res = await fetchWithTimeout(modelsUrl, {
         headers: { "Authorization": `Bearer ${apiKey}` },
-      });
+      }, tlsOptions);
 
       if (res.ok) return NextResponse.json({ valid: true });
 
@@ -199,7 +235,7 @@ export async function POST(request) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify(buildProbeBody(modelId))
-    });
+    }, tlsOptions);
     if (chatRes.ok) {
       return NextResponse.json({ valid: true, method: "chat" });
     }

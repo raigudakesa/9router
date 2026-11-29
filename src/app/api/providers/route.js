@@ -143,6 +143,7 @@ export async function POST(request) {
         ...(node.customHeaders !== undefined ? { customHeaders: node.customHeaders } : {}),
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
         ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
+        ...(node.forceTls13Ciphers === true ? { forceTls13Ciphers: true } : {}),
       };
     } else if (isAnthropicCompatibleProvider(provider)) {
       const node = await getProviderNodeById(provider);

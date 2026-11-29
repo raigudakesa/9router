@@ -3,7 +3,7 @@ import https from "node:https";
 import tls from "node:tls";
 import zlib from "node:zlib";
 import { Readable, pipeline } from "node:stream";
-
+import { tls13CipherList } from "./proxyFetch.js";
 // undici's HTTP/1 writer hardcodes the spelling of exactly these three names
 // (`host:`, `connection:`, `content-length:` in client-h1.js) and consumes their
 // values before the header list, so a caller-supplied casing can never reach the
@@ -22,23 +22,24 @@ const DECODERS = {
   zstd: typeof zlib.createZstdDecompress === "function" ? zlib.createZstdDecompress : null,
 };
 
-function tlsAgentOptions(insecure, ecdhCurve) {
+function tlsAgentOptions(insecure, ecdhCurve, ciphers) {
   return {
     keepAlive: true,
     maxSockets: 64,
     autoSelectFamily: true,
     autoSelectFamilyAttemptTimeout: 250,
     ...(ecdhCurve ? { ecdhCurve } : {}),
+    ...(ciphers ? { ciphers } : {}),
     ...(insecure ? { rejectUnauthorized: false } : {}),
   };
 }
 
-function directAgent(isTls, insecure, ecdhCurve) {
-  const key = `direct::${isTls ? "https" : "http"}::${insecure ? "insecure" : "secure"}::${ecdhCurve || ""}`;
+function directAgent(isTls, insecure, ecdhCurve, ciphers) {
+  const key = `direct::${isTls ? "https" : "http"}::${insecure ? "insecure" : "secure"}::${ecdhCurve || ""}::${ciphers ? "tls13" : ""}`;
   let agent = agents.get(key);
   if (agent) return agent;
   agent = isTls
-    ? new https.Agent(tlsAgentOptions(insecure, ecdhCurve))
+    ? new https.Agent(tlsAgentOptions(insecure, ecdhCurve, ciphers))
     : new http.Agent({ keepAlive: true, maxSockets: 64 });
   agents.set(key, agent);
   return agent;
@@ -53,7 +54,7 @@ function proxyAuthorization(proxy) {
 
 // One CONNECT tunnel per socket. When the target is https the returned socket is
 // already the TLS connection to it, so http.Agent can carry both schemes.
-function connectThroughProxy(proxyUrl, targetUrl, { insecure, ecdhCurve }) {
+function connectThroughProxy(proxyUrl, targetUrl, { insecure, ecdhCurve, ciphers }) {
   const proxy = new URL(proxyUrl);
   const target = new URL(targetUrl);
   const proxyIsTls = proxy.protocol === "https:";
@@ -71,6 +72,7 @@ function connectThroughProxy(proxyUrl, targetUrl, { insecure, ecdhCurve }) {
       headers: { host: authority, ...(auth ? { "proxy-authorization": auth } : {}) },
       ...(proxyIsTls && insecure ? { rejectUnauthorized: false } : {}),
       ...(proxyIsTls && ecdhCurve ? { ecdhCurve } : {}),
+      ...(proxyIsTls && ciphers ? { ciphers } : {}),
     });
     req.on("connect", (res, socket) => {
       if (res.statusCode !== 200) {
@@ -88,6 +90,7 @@ function connectThroughProxy(proxyUrl, targetUrl, { insecure, ecdhCurve }) {
           servername: target.hostname,
           ALPNProtocols: ["http/1.1"],
           ...(ecdhCurve ? { ecdhCurve } : {}),
+          ...(ciphers ? { ciphers } : {}),
           ...(insecure ? { rejectUnauthorized: false } : {}),
         },
         () => resolve(secureSocket),
@@ -127,7 +130,7 @@ class HttpsTunnelAgent extends https.Agent {
   }
 }
 
-async function proxyAgent(proxyUrl, targetUrl, insecure, ecdhCurve) {
+async function proxyAgent(proxyUrl, targetUrl, insecure, ecdhCurve, ciphers) {
   // A SOCKS agent resolves the target per connection, so one instance serves
   // every origin; a CONNECT tunnel is dialled for one fixed origin, so that
   // must be part of its key or a second provider would reuse the first host's
@@ -137,7 +140,7 @@ async function proxyAgent(proxyUrl, targetUrl, insecure, ecdhCurve) {
   const secure = target.protocol === "https:";
   const key = isSocks
     ? `${proxyUrl}::socks`
-    : `${proxyUrl}::${target.protocol}//${target.host}::${insecure ? "insecure" : "secure"}`;
+    : `${proxyUrl}::${target.protocol}//${target.host}::${insecure ? "insecure" : "secure"}${ciphers ? "::tls13" : ""}`;
   const cached = tunnelAgents.get(key);
   if (cached) return cached;
   let agent;
@@ -147,7 +150,7 @@ async function proxyAgent(proxyUrl, targetUrl, insecure, ecdhCurve) {
   } else {
     const Base = secure ? HttpsTunnelAgent : HttpTunnelAgent;
     agent = new Base(
-      () => connectThroughProxy(proxyUrl, targetUrl, { insecure, ecdhCurve }),
+      () => connectThroughProxy(proxyUrl, targetUrl, { insecure, ecdhCurve, ciphers }),
       { keepAlive: true, maxSockets: 64 },
     );
   }
@@ -208,15 +211,20 @@ function decodedBody(res) {
  * One request through Node's http/https stack. Returns a fetch-shaped Response
  * so every caller of proxyAwareFetch keeps working unchanged.
  */
-export async function nodeHttpRequest(url, options = {}, { proxyUrl = null, insecure = false, ecdhCurve, casing = {} } = {}) {
+export async function nodeHttpRequest(
+  url,
+  options = {},
+  { proxyUrl = null, insecure = false, ecdhCurve, tls13Ciphers = false, casing = {} } = {},
+) {
   const target = new URL(url);
   const bodyBuffer = toBufferBody(options.body);
   if (bodyBuffer === undefined) throw new Error("raw transport requires a buffered body");
   const isTls = target.protocol === "https:";
+  const ciphers = tls13Ciphers ? tls13CipherList() : undefined;
   const headers = buildRawHeaders(options.headers, casing, bodyBuffer, target);
   const agent = proxyUrl
-    ? await proxyAgent(proxyUrl, url, insecure, ecdhCurve)
-    : directAgent(isTls, insecure, ecdhCurve);
+    ? await proxyAgent(proxyUrl, url, insecure, ecdhCurve, ciphers)
+    : directAgent(isTls, insecure, ecdhCurve, ciphers);
   const mod = isTls ? https : http;
 
   return await new Promise((resolve, reject) => {

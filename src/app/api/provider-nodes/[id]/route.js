@@ -62,6 +62,7 @@ export async function PUT(request, { params }) {
       }
     }
 
+    const forceTls13Ciphers = body.forceTls13Ciphers === true;
     const updates = {
       name: name.trim(),
       prefix: prefix.trim(),
@@ -69,6 +70,7 @@ export async function PUT(request, { params }) {
       customHeaders,
       fallbackHeaders,
       renameHeaders,
+      forceTls13Ciphers,
     };
 
     if (node.type === "openai-compatible") {
@@ -95,6 +97,7 @@ export async function PUT(request, { params }) {
           customHeaders,
           fallbackHeaders,
           renameHeaders,
+          forceTls13Ciphers,
         }
       })
     )));

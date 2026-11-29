@@ -87,6 +87,7 @@ export async function createProviderNode(data) {
     ...(data.fallbackHeaders !== undefined ? { fallbackHeaders: data.fallbackHeaders } : {}),
     ...(data.renameHeaders !== undefined ? { renameHeaders: data.renameHeaders } : {}),
     ...(data.testPayload !== undefined ? { testPayload: data.testPayload } : {}),
+    ...(data.forceTls13Ciphers !== undefined ? { forceTls13Ciphers: data.forceTls13Ciphers } : {}),
     createdAt: now,
     updatedAt: now,
   };
