@@ -61,9 +61,8 @@ export function generateOpencodeSessionId(timestamp = Date.now()) {
   return "ses_" + timeBytes.toString("hex") + randomBase62(OPENCODE_ID_LENGTH - 12);
 }
 
-// Special standalone tokens: exact-match only, not combinable, no length param.
 const SPECIAL_TOKENS = {
-  opencode_session: () => generateOpencodeSessionId(),
+  uuid_v4: () => crypto.randomUUID(),
 };
 
 // Resolve one {charset[_charset...][:length]} token → string, or null if invalid.

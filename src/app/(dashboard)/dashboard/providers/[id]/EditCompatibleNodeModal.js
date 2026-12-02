@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
+import { useState, useEffect } from "react";
 import { Button, Badge, Input, Modal, Select, Tooltip } from "@/shared/components";
 import HeaderFormModal from "./HeaderFormModal";
+import HeaderImportExportModal from "./HeaderImportExportModal";
 
 // Prefilled test payload — mirrors the probe body /api/models/test sends
 // (max_tokens 1024: reasoning models burn budget on CoT, see issue #3010).
@@ -29,6 +30,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
   const [headerForm, setHeaderForm] = useState({ open: false, mode: "add", index: null, target: "custom" });
+  const [importExportOpen, setImportExportOpen] = useState(false);
   const [testPayloadText, setTestPayloadText] = useState("");
   const [forceTls13Ciphers, setForceTls13Ciphers] = useState(false);
 
@@ -73,7 +75,6 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   };
 
   const removeHeader = (target, index) => setRowsFor(target, (rows) => rows.filter((_, i) => i !== index));
-
   const openAddHeader = (target) => setHeaderForm({ open: true, mode: "add", index: null, target });
   const openEditHeader = (target, index) => setHeaderForm({ open: true, mode: "edit", index, target });
   const closeHeaderForm = () => setHeaderForm((f) => ({ ...f, open: false, index: null }));
@@ -91,6 +92,14 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       return [...rows, row];
     });
     closeHeaderForm();
+  };
+
+  // Whole-set import: each key present replaces that list entirely, so an
+  // exported file round-trips exactly. Omitted keys are left untouched.
+  const handleImportAllHeaders = ({ requestHeaders, fallbackHeaders: fb, renameHeaders }) => {
+    if (Array.isArray(requestHeaders)) setCustomHeaders(requestHeaders);
+    if (Array.isArray(fb)) setFallbackHeaders(fb);
+    if (Array.isArray(renameHeaders)) setRenameHeaders(renameHeaders);
   };
 
   const normalizeRows = (rows) =>
@@ -286,6 +295,11 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
             is absent does nothing.
           </p>
         </div>
+        <div className="flex justify-end">
+          <Button type="button" variant="ghost" size="sm" icon="swap_horiz" onClick={() => setImportExportOpen(true)}>
+            Import / Export Headers
+          </Button>
+        </div>
         <div className="flex gap-2">
           <Input
             label="API Key (for Check)"
@@ -371,6 +385,12 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
           variant={headerForm.target === "rename" ? "rename" : "header"}
         />
       </div>
+      <HeaderImportExportModal
+        isOpen={importExportOpen}
+        onClose={() => setImportExportOpen(false)}
+        onImport={handleImportAllHeaders}
+        headers={{ requestHeaders: customHeaders, fallbackHeaders, renameHeaders }}
+      />
     </Modal>
   );
 }

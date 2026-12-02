@@ -4,14 +4,17 @@ import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config.js";
 const consoleLevels = ["log", "info", "warn", "error", "debug"];
 
 if (!global._consoleLogBufferState) {
+
   global._consoleLogBufferState = {
     logs: [],
     patched: false,
     originals: {},
     emitter: new EventEmitter(),
+    settings: { showRequestHeaders: false, showResponseHeaders: false },
   };
   global._consoleLogBufferState.emitter.setMaxListeners(50);
 }
+
 
 const state = global._consoleLogBufferState;
 
@@ -22,7 +25,7 @@ if (!state.emitter) {
 }
 
 if (!state.pendingLines) state.pendingLines = [];
-if (!state.flushTimer) state.flushTimer = null;
+if (!state.settings) state.settings = { showRequestHeaders: false, showResponseHeaders: false };
 
 const FLUSH_INTERVAL_MS = 100;
 const MAX_BATCH_LINES = 50;
@@ -105,4 +108,60 @@ export function clearConsoleLogs() {
 
 export function getConsoleEmitter() {
   return state.emitter;
+}
+
+export function getConsoleLogSettings() {
+  return state.settings;
+}
+
+export function setConsoleLogSettings(settings) {
+  state.settings = { ...state.settings, ...settings };
+}
+
+export function emitRequestHeaders(headers, endpoint, body) {
+  if (!state.settings.showRequestHeaders) return;
+  const headerLines = Object.entries(headers).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
+  const lines = [
+    `[REQUEST HEADERS] ${endpoint}`,
+    ...headerLines,
+    ''
+  ];
+  state.logs.push(...lines);
+  if (state.logs.length > CONSOLE_LOG_CONFIG.maxLines) {
+    state.logs = state.logs.slice(-CONSOLE_LOG_CONFIG.maxLines);
+  }
+  state.pendingLines.push(...lines);
+  if (state.pendingLines.length >= MAX_BATCH_LINES) {
+    if (state.flushTimer) {
+      clearTimeout(state.flushTimer);
+      state.flushTimer = null;
+    }
+    flushPendingLines();
+  } else {
+    scheduleFlush();
+  }
+}
+
+export function emitResponseHeaders(headers, status, endpoint) {
+  if (!state.settings.showResponseHeaders) return;
+  const headerLines = Object.entries(headers).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
+  const lines = [
+    `[RESPONSE HEADERS] ${status} ${endpoint}`,
+    ...headerLines,
+    ''
+  ];
+  state.logs.push(...lines);
+  if (state.logs.length > CONSOLE_LOG_CONFIG.maxLines) {
+    state.logs = state.logs.slice(-CONSOLE_LOG_CONFIG.maxLines);
+  }
+  state.pendingLines.push(...lines);
+  if (state.pendingLines.length >= MAX_BATCH_LINES) {
+    if (state.flushTimer) {
+      clearTimeout(state.flushTimer);
+      state.flushTimer = null;
+    }
+    flushPendingLines();
+  } else {
+    scheduleFlush();
+  }
 }

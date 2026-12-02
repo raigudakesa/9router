@@ -1415,5 +1415,12 @@
   "Singapore": "新加坡",
   "Europe · Amsterdam": "欧洲 · 阿姆斯特丹",
   "Russia": "俄罗斯",
-  "India": "印度"
+  "India": "印度",
+  "Show Extra Information on Console Log": "在控制台日志中显示额外信息",
+  "Show Request Header Sent": "显示已发送的请求头",
+  "Show Received Header": "显示接收到的请求头",
+  "Menampilkan request headers yang dikirim ke provider": "显示发送到提供商的请求头",
+  "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "显示 API 用户通过端点发送的请求头",
+  "Show request headers sent to the provider": "显示发送到提供商的请求头",
+  "Show headers sent by API users through the endpoint": "显示 API 用户通过端点发送的请求头"
 }

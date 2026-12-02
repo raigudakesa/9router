@@ -1389,5 +1389,12 @@
   "⚠️ Risk Notice: This provider uses a subscription/OAuth session not officially licensed for proxy/router use. Account may be restricted or banned. Use at your own risk.": "⚠️ ประกาศความเสี่ยง: Provider นี้ใช้ subscription/OAuth session ที่ไม่ได้รับอนุญาตอย่างเป็นทางการสำหรับการใช้งาน proxy/router บัญชีอาจถูกจำกัดหรือแบน ใช้ด้วยความเสี่ยงของคุณเอง",
   "✓ Confirm Add": "✓ ยืนยันการเพิ่ม",
   "📝 Configure providers in dashboard or use environment variables": "📝 กำหนดค่า providers ใน dashboard หรือใช้ environment variables",
-  "🔐 OAuth required. Add now and authenticate after Apply; tool list will be discovered after first connect.": "🔐 ต้องใช้ OAuth เพิ่มตอนนี้แล้ว authenticate หลัง Apply; รายการเครื่องมือจะถูกค้นพบหลังการเชื่อมต่อครั้งแรก"
+  "🔐 OAuth required. Add now and authenticate after Apply; tool list will be discovered after first connect.": "🔐 ต้องใช้ OAuth เพิ่มตอนนี้แล้ว authenticate หลัง Apply; รายการเครื่องมือจะถูกค้นพบหลังการเชื่อมต่อครั้งแรก",
+  "Show Extra Information on Console Log": "แสดงข้อมูลเพิ่มเติมในบันทึกคอนโซล",
+  "Show Request Header Sent": "แสดงส่วนหัวคำขอที่ส่ง",
+  "Show Received Header": "แสดงส่วนหัวที่ได้รับ",
+  "Menampilkan request headers yang dikirim ke provider": "แสดงส่วนหัวคำขอที่ส่งไปยังผู้ให้บริการ",
+  "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "แสดงส่วนหัวที่ผู้ใช้ API ส่งผ่านเอนด์พอยต์",
+  "Show request headers sent to the provider": "แสดงส่วนหัวคำขอที่ส่งไปยังผู้ให้บริการ",
+  "Show headers sent by API users through the endpoint": "แสดงส่วนหัวที่ผู้ใช้ API ส่งผ่านเอนด์พอยต์"
 }

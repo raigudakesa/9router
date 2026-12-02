@@ -649,6 +649,22 @@ export default function ProfilePage() {
     }
   };
 
+  const updateConsoleLogSettings = async (patch) => {
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSettings(prev => ({ ...prev, ...data }));
+      }
+    } catch (err) {
+      console.error("Failed to update console log settings:", err);
+    }
+  };
+
   const reloadSettings = async () => {
     try {
       const res = await fetch("/api/settings");
@@ -1618,6 +1634,40 @@ export default function ProfilePage() {
               onChange={updateObservabilityEnabled}
               disabled={loading}
             />
+          </div>
+        </Card>
+
+        {/* Console Log Settings */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 rounded-lg bg-teal-500/10 text-teal-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">terminal</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">Show Extra Information on Console Log</h3>
+          </div>
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">Show Request Header Sent</p>
+                <p className="text-xs sm:text-sm text-text-muted">Show request headers sent to the provider</p>
+              </div>
+              <Toggle
+                checked={settings.consoleLogShowRequestHeaders === true}
+                onChange={() => updateConsoleLogSettings({ consoleLogShowRequestHeaders: !(settings.consoleLogShowRequestHeaders === true) })}
+                disabled={loading}
+              />
+            </div>
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">Show Received Header</p>
+                <p className="text-xs sm:text-sm text-text-muted">Show headers sent by API users through the endpoint</p>
+              </div>
+              <Toggle
+                checked={settings.consoleLogShowResponseHeaders === true}
+                onChange={() => updateConsoleLogSettings({ consoleLogShowResponseHeaders: !(settings.consoleLogShowResponseHeaders === true) })}
+                disabled={loading}
+              />
+            </div>
           </div>
         </Card>
 

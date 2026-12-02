@@ -96,6 +96,19 @@ export async function PATCH(request) {
       resetComboRotation();
     }
 
+    // Sync console log header settings to in-memory buffer
+    if (
+      Object.prototype.hasOwnProperty.call(body, "consoleLogShowRequestHeaders") ||
+      Object.prototype.hasOwnProperty.call(body, "consoleLogShowResponseHeaders")
+    ) {
+      const { setConsoleLogSettings } = await import("@/lib/consoleLogBuffer");
+      setConsoleLogSettings({
+        showRequestHeaders: settings.consoleLogShowRequestHeaders === true,
+        showResponseHeaders: settings.consoleLogShowResponseHeaders === true
+      });
+
+    }
+
     if (
       Object.prototype.hasOwnProperty.call(body, "claudeAutoPing") ||
       Object.prototype.hasOwnProperty.call(body, "codexAutoPing")
