@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "عرض ترويسات الطلب المرسلة إلى المزود",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "عرض الترويسات المرسلة من قبل مستخدم API عبر نقطة النهاية",
   "Show request headers sent to the provider": "عرض ترويسات الطلب المرسلة إلى المزود",
-  "Show headers sent by API users through the endpoint": "عرض الترويسات المرسلة من قبل مستخدم API عبر نقطة النهاية"
+  "Show headers received by 9Router from the client application": "عرض الترويسات التي استقبلها 9Router من تطبيق العميل"
 }

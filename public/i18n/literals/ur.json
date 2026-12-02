@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "پروائیڈر کو بھیجے گئے ری کوئسٹ ہیڈر دکھائیں",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "API صارف کے ای اینڈ پوائنٹ کے ذریعے بھیجے گئے ہیڈر دکھائیں",
   "Show request headers sent to the provider": "پروائیڈر کو بھیجے گئے ری کوئسٹ ہیڈر دکھائیں",
-  "Show headers sent by API users through the endpoint": "API صارف کے ای اینڈ پوائنٹ کے ذریعے بھیجے گئے ہیڈر دکھائیں"
+  "Show headers received by 9Router from the client application": "کلائنٹ ایپ سے 9Router کو موصول ہونے والے ہیڈر دکھائیں"
 }

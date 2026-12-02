@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "הצג כותרות בקשה שנשלחו לספק",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "הצג כותרות שנשלחו על ידי משתמש ה-API דרך ה-endpoint",
   "Show request headers sent to the provider": "הצג כותרות בקשה שנשלחו לספק",
-  "Show headers sent by API users through the endpoint": "הצג כותרות שנשלחו על ידי משתמש ה-API דרך ה-endpoint"
+  "Show headers received by 9Router from the client application": "הצג כותרות ש-9Router קיבל מאפליקציית הלקוח"
 }

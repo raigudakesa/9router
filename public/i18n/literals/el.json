@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Εμφάνιση κεφαλίδων αιτήματος που αποστέλλονται στον πάροχο",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Εμφάνιση κεφαλίδων που στέλνονται από τον χρήστη API μέσω του endpoint",
   "Show request headers sent to the provider": "Εμφάνιση κεφαλίδων αιτήματος που αποστέλλονται στον πάροχο",
-  "Show headers sent by API users through the endpoint": "Εμφάνιση κεφαλίδων που στέλνονται από τον χρήστη API μέσω του endpoint"
+  "Show headers received by 9Router from the client application": "Εμφάνιση κεφαλίδων που έλαβε το 9Router από την εφαρμογή πελάτη"
 }

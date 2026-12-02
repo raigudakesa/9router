@@ -99,14 +99,13 @@ export async function PATCH(request) {
     // Sync console log header settings to in-memory buffer
     if (
       Object.prototype.hasOwnProperty.call(body, "consoleLogShowRequestHeaders") ||
-      Object.prototype.hasOwnProperty.call(body, "consoleLogShowResponseHeaders")
+      Object.prototype.hasOwnProperty.call(body, "consoleLogShowReceivedHeaders")
     ) {
       const { setConsoleLogSettings } = await import("@/lib/consoleLogBuffer");
       setConsoleLogSettings({
         showRequestHeaders: settings.consoleLogShowRequestHeaders === true,
-        showResponseHeaders: settings.consoleLogShowResponseHeaders === true
+        showReceivedHeaders: settings.consoleLogShowReceivedHeaders === true
       });
-
     }
 
     if (

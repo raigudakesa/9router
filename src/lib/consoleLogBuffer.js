@@ -4,17 +4,15 @@ import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config.js";
 const consoleLevels = ["log", "info", "warn", "error", "debug"];
 
 if (!global._consoleLogBufferState) {
-
   global._consoleLogBufferState = {
     logs: [],
     patched: false,
     originals: {},
     emitter: new EventEmitter(),
-    settings: { showRequestHeaders: false, showResponseHeaders: false },
+    settings: { showRequestHeaders: false, showReceivedHeaders: false },
   };
   global._consoleLogBufferState.emitter.setMaxListeners(50);
 }
-
 
 const state = global._consoleLogBufferState;
 
@@ -25,7 +23,7 @@ if (!state.emitter) {
 }
 
 if (!state.pendingLines) state.pendingLines = [];
-if (!state.settings) state.settings = { showRequestHeaders: false, showResponseHeaders: false };
+if (!state.settings) state.settings = { showRequestHeaders: false, showReceivedHeaders: false };
 
 const FLUSH_INTERVAL_MS = 100;
 const MAX_BATCH_LINES = 50;
@@ -142,11 +140,11 @@ export function emitRequestHeaders(headers, endpoint, body) {
   }
 }
 
-export function emitResponseHeaders(headers, status, endpoint) {
-  if (!state.settings.showResponseHeaders) return;
+export function emitReceivedHeaders(headers, endpoint) {
+  if (!state.settings.showReceivedHeaders) return;
   const headerLines = Object.entries(headers).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
   const lines = [
-    `[RESPONSE HEADERS] ${status} ${endpoint}`,
+    `[RECEIVED HEADERS] ${endpoint}`,
     ...headerLines,
     ''
   ];
@@ -165,3 +163,4 @@ export function emitResponseHeaders(headers, status, endpoint) {
     scheduleFlush();
   }
 }
+

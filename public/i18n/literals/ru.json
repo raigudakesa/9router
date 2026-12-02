@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Показывать заголовки запросов, отправляемые провайдеру",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Показывать заголовки, отправляемые пользователем API через конечную точку",
   "Show request headers sent to the provider": "Показывать заголовки запросов, отправляемые провайдеру",
-  "Show headers sent by API users through the endpoint": "Показывать заголовки, отправляемые пользователем API через конечную точку"
+  "Show headers received by 9Router from the client application": "Показывать заголовки, полученные 9Router от клиентского приложения"
 }

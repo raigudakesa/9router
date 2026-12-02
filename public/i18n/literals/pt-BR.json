@@ -1137,5 +1137,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Mostrar cabeçalhos de requisição enviados ao provedor",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Mostrar cabeçalhos enviados pelo usuário da API através do endpoint",
   "Show request headers sent to the provider": "Mostrar cabeçalhos de requisição enviados ao provedor",
-  "Show headers sent by API users through the endpoint": "Mostrar cabeçalhos enviados pelo usuário da API através do endpoint"
+  "Show headers received by 9Router from the client application": "Mostrar cabeçalhos recebidos pelo 9Router do aplicativo cliente"
 }

@@ -1422,5 +1422,5 @@
   "Menampilkan request headers yang dikirim ke provider": "显示发送到提供商的请求头",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "显示 API 用户通过端点发送的请求头",
   "Show request headers sent to the provider": "显示发送到提供商的请求头",
-  "Show headers sent by API users through the endpoint": "显示 API 用户通过端点发送的请求头"
+  "Show headers received by 9Router from the client application": "显示 9Router 从客户端应用接收的请求头"
 }

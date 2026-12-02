@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "प्रदाता को भेजे गए रिक्वेस्ट हेडर दिखाएँ",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "API उपयोगकर्ता द्वारा एंडपॉइंट के माध्यम से भेजे गए हेडर दिखाएँ",
   "Show request headers sent to the provider": "प्रदाता को भेजे गए रिक्वेस्ट हेडर दिखाएँ",
-  "Show headers sent by API users through the endpoint": "API उपयोगकर्ता द्वारा एंडपॉइंट के माध्यम से भेजे गए हेडर दिखाएँ"
+  "Show headers received by 9Router from the client application": "क्लाइंट ऐप से 9Router द्वारा प्राप्त हेडर दिखाएँ"
 }

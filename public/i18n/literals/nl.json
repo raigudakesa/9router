@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Toon aan de provider verzonden aanvraagheaders",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Toon headers verzonden door API-gebruiker via het endpoint",
   "Show request headers sent to the provider": "Toon aan de provider verzonden aanvraagheaders",
-  "Show headers sent by API users through the endpoint": "Toon headers verzonden door API-gebruiker via het endpoint"
+  "Show headers received by 9Router from the client application": "Toon headers die 9Router van de client-app heeft ontvangen"
 }

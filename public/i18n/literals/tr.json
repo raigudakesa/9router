@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Sağlayıcıya gönderilen istek başlıklarını göster",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "API kullanıcısı tarafından uç nokta üzerinden gönderilen başlıkları göster",
   "Show request headers sent to the provider": "Sağlayıcıya gönderilen istek başlıklarını göster",
-  "Show headers sent by API users through the endpoint": "API kullanıcısı tarafından uç nokta üzerinden gönderilen başlıkları göster"
+  "Show headers received by 9Router from the client application": "9Router in istemci uygulamasından aldığı başlıkları göster"
 }

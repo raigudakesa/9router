@@ -1660,11 +1660,11 @@ export default function ProfilePage() {
             <div className="flex items-start sm:items-center justify-between gap-4">
               <div className="flex-1 min-w-0">
                 <p className="font-medium text-sm sm:text-base">Show Received Header</p>
-                <p className="text-xs sm:text-sm text-text-muted">Show headers sent by API users through the endpoint</p>
+                <p className="text-xs sm:text-sm text-text-muted">Show headers received by 9Router from the client application</p>
               </div>
               <Toggle
-                checked={settings.consoleLogShowResponseHeaders === true}
-                onChange={() => updateConsoleLogSettings({ consoleLogShowResponseHeaders: !(settings.consoleLogShowResponseHeaders === true) })}
+                checked={settings.consoleLogShowReceivedHeaders === true}
+                onChange={() => updateConsoleLogSettings({ consoleLogShowReceivedHeaders: !(settings.consoleLogShowReceivedHeaders === true) })}
                 disabled={loading}
               />
             </div>

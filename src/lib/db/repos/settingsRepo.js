@@ -69,7 +69,7 @@ const DEFAULT_SETTINGS = {
   pxpipeTimeoutMs: 15000,
   // Console log header visibility settings
   consoleLogShowRequestHeaders: false,
-  consoleLogShowResponseHeaders: false,
+  consoleLogShowReceivedHeaders: false,
   providerOverrides: {},
 };
 

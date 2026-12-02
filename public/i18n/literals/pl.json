@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Pokaż nagłówki żądań wysyłane do dostawcy",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Pokaż nagłówki wysyłane przez użytkownika API przez endpoint",
   "Show request headers sent to the provider": "Pokaż nagłówki żądań wysyłane do dostawcy",
-  "Show headers sent by API users through the endpoint": "Pokaż nagłówki wysyłane przez użytkownika API przez endpoint"
+  "Show headers received by 9Router from the client application": "Pokaż nagłówki odebrane przez 9Router od aplikacji klienta"
 }

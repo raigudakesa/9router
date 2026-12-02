@@ -1396,5 +1396,5 @@
   "Menampilkan request headers yang dikirim ke provider": "แสดงส่วนหัวคำขอที่ส่งไปยังผู้ให้บริการ",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "แสดงส่วนหัวที่ผู้ใช้ API ส่งผ่านเอนด์พอยต์",
   "Show request headers sent to the provider": "แสดงส่วนหัวคำขอที่ส่งไปยังผู้ให้บริการ",
-  "Show headers sent by API users through the endpoint": "แสดงส่วนหัวที่ผู้ใช้ API ส่งผ่านเอนด์พอยต์"
+  "Show headers received by 9Router from the client application": "แสดงส่วนหัวที่ 9Router ได้รับจากแอปไคลเอนต์"
 }

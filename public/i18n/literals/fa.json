@@ -1412,5 +1412,5 @@
   "Menampilkan request headers yang dikirim ke provider": "نمایش هدرهای درخواست ارسالی به ارائهدهنده",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "نمایش هدرهای ارسالی توسط کاربر API از طریق نقطه پایانی",
   "Show request headers sent to the provider": "نمایش هدرهای درخواست ارسالی به ارائهدهنده",
-  "Show headers sent by API users through the endpoint": "نمایش هدرهای ارسالی توسط کاربر API از طریق نقطه پایانی"
+  "Show headers received by 9Router from the client application": "نمایش هدرهای دریافتشده توسط 9Router از برنامه کلاینت"
 }

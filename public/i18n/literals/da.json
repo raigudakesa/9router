@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Vis anmodningsheadere sendt til udbyderen",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Vis headere sendt af API-brugeren via endpointet",
   "Show request headers sent to the provider": "Vis anmodningsheadere sendt til udbyderen",
-  "Show headers sent by API users through the endpoint": "Vis headere sendt af API-brugeren via endpointet"
+  "Show headers received by 9Router from the client application": "Vis headere modtaget af 9Router fra klientappen"
 }

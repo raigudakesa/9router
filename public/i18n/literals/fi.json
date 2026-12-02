@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Näytä palveluntarjoajalle lähetetyt pyyntöotsikot",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Näytä API-käyttäjän päätepisteen kautta lähettämät otsikot",
   "Show request headers sent to the provider": "Näytä palveluntarjoajalle lähetetyt pyyntöotsikot",
-  "Show headers sent by API users through the endpoint": "Näytä API-käyttäjän päätepisteen kautta lähettämät otsikot"
+  "Show headers received by 9Router from the client application": "Näytä 9Routerin asiakassovellukselta vastaanottamat otsikot"
 }

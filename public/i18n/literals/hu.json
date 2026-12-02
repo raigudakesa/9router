@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "A szolgáltatónak elküldött kérésfejlécek megjelenítése",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Az API felhasználó által a végponton keresztül küldött fejlécek megjelenítése",
   "Show request headers sent to the provider": "A szolgáltatónak elküldött kérésfejlécek megjelenítése",
-  "Show headers sent by API users through the endpoint": "Az API felhasználó által a végponton keresztül küldött fejlécek megjelenítése"
+  "Show headers received by 9Router from the client application": "A 9Router által az ügyfélalkalmazástól kapott fejlécek megjelenítése"
 }

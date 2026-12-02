@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "প্রদানকারীর কাছে পাঠানো রিকোয়েস্ট হেডার দেখান",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "API ব্যবহারকারী এন্ডপয়েন্টের মাধ্যমে পাঠানো হেডার দেখান",
   "Show request headers sent to the provider": "প্রদানকারীর কাছে পাঠানো রিকোয়েস্ট হেডার দেখান",
-  "Show headers sent by API users through the endpoint": "API ব্যবহারকারী এন্ডপয়েন্টের মাধ্যমে পাঠানো হেডার দেখান"
+  "Show headers received by 9Router from the client application": "ক্লায়েন্ট অ্যাপ থেকে 9Router প্রাপ্ত হেডার দেখান"
 }

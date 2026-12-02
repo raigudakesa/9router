@@ -63,6 +63,7 @@ export function generateOpencodeSessionId(timestamp = Date.now()) {
 
 const SPECIAL_TOKENS = {
   uuid_v4: () => crypto.randomUUID(),
+  opencode_session: () => generateOpencodeSessionId(),
 };
 
 // Resolve one {charset[_charset...][:length]} token → string, or null if invalid.

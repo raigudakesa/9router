@@ -1401,5 +1401,5 @@
   "Menampilkan request headers yang dikirim ke provider": "បង្ហាញក្បាលតម្រៃសំណើដែលបានផ្ញើទៅកាន់អ្នកផ្ដល់សេវា",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "បង្ហាញក្បាលតម្រៃដែលបានផ្ញើដោយអ្នកប្រើ API តាមរយៈចំណុចបញ្ចប់",
   "Show request headers sent to the provider": "បង្ហាញក្បាលតម្រៃសំណើដែលបានផ្ញើទៅកាន់អ្នកផ្ដល់សេវា",
-  "Show headers sent by API users through the endpoint": "បង្ហាញក្បាលតម្រៃដែលបានផ្ញើដោយអ្នកប្រើ API តាមរយៈចំណុចបញ្ចប់"
+  "Show headers received by 9Router from the client application": "បង្ហាញក្បាលតម្រៃដែល 9Router បានទទួលពីកម្មវិធីអតិថិជន"
 }

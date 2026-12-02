@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "Mostra le intestazioni della richiesta inviate al provider",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "Mostra le intestazioni inviate dall utente API tramite l endpoint",
   "Show request headers sent to the provider": "Mostra le intestazioni della richiesta inviate al provider",
-  "Show headers sent by API users through the endpoint": "Mostra le intestazioni inviate dall utente API tramite l endpoint"
+  "Show headers received by 9Router from the client application": "Mostra le intestazioni ricevute da 9Router dall applicazione client"
 }

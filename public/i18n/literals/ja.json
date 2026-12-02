@@ -200,5 +200,5 @@
   "Menampilkan request headers yang dikirim ke provider": "プロバイダーに送信されたリクエストヘッダーを表示する",
   "Menampilkan header yang dikirim oleh pengguna API melalui endpoint": "API ユーザーがエンドポイント経由で送信したヘッダーを表示する",
   "Show request headers sent to the provider": "プロバイダーに送信されたリクエストヘッダーを表示する",
-  "Show headers sent by API users through the endpoint": "API ユーザーがエンドポイント経由で送信したヘッダーを表示する"
+  "Show headers received by 9Router from the client application": "9Router がクライアントアプリから受信したヘッダーを表示"
 }

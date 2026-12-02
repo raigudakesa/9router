@@ -175,14 +175,12 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   const reqLogger = await createRequestLogger(sourceFormat, targetFormat, model);
   // Load console log settings and emit headers if enabled
-  const { getConsoleLogSettings, emitRequestHeaders, emitResponseHeaders } = await import("@/lib/consoleLogBuffer");
+  const { getConsoleLogSettings, emitRequestHeaders, emitReceivedHeaders } = await import("@/lib/consoleLogBuffer");
   const consoleSettings = getConsoleLogSettings();
 
-  if (clientRawRequest) {
-    reqLogger.logClientRawRequest(clientRawRequest.endpoint, clientRawRequest.body, clientRawRequest.headers);
-    if (consoleSettings.showRequestHeaders) {
-      emitRequestHeaders(clientRawRequest.headers || {}, clientRawRequest.endpoint, clientRawRequest.body);
-    }
+  // Emit headers received from the client app (Aplikasi → 9Router)
+  if (consoleSettings.showReceivedHeaders && clientRawRequest) {
+    emitReceivedHeaders(clientRawRequest.headers || {}, clientRawRequest.endpoint);
   }
   reqLogger.logRawRequest(body);
   log?.debug?.("FORMAT", `${sourceFormat} → ${targetFormat} | stream=${stream}`);
@@ -435,14 +433,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       toolNameMap = new Map([...(toolNameMap || []), ...renamedToolNames]);
     }
     reqLogger.logTargetRequest(providerUrl, providerHeaders, finalBody);
-    if (consoleSettings.showResponseHeaders) {
-      let respHeaders = {};
-      try {
-        const h = result.response?.headers;
-        if (h && typeof h.entries === "function") respHeaders = Object.fromEntries(h.entries());
-        else if (h) respHeaders = h;
-      } catch { /* headers unavailable */ }
-      emitResponseHeaders(respHeaders, result.response?.status, providerUrl);
+    // Emit actual request headers sent to provider (after custom headers/overrides applied)
+    if (consoleSettings.showRequestHeaders && providerHeaders) {
+      emitRequestHeaders(providerHeaders, providerUrl, finalBody);
     }
   } catch (error) {
     trackPendingRequest(model, provider, connectionId, false, true);
