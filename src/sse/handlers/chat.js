@@ -87,6 +87,15 @@ export async function handleChat(request, clientRawRequest = null) {
       headers: Object.fromEntries(request.headers.entries())
     };
   }
+
+  // Log headers the client sent to 9Router, once per incoming request (not per
+  // combo member / account retry, which re-enter chatCore).
+  try {
+    const { getConsoleLogSettings, emitReceivedHeaders } = await import("@/lib/consoleLogBuffer");
+    if (getConsoleLogSettings().showReceivedHeaders) {
+      emitReceivedHeaders(clientRawRequest.headers || {}, clientRawRequest.endpoint);
+    }
+  } catch { /* logging must never break the request */ }
   // Claude Code marks a 1M-context request as `<model>[1m]`; the marker matches
   // no combo, alias or provider/model pair, so it must not reach resolution.
   // The capability travels in the anthropic-beta header, forwarded as-is.

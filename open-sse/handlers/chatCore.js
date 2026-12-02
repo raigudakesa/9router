@@ -175,13 +175,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   const reqLogger = await createRequestLogger(sourceFormat, targetFormat, model);
   // Load console log settings and emit headers if enabled
-  const { getConsoleLogSettings, emitRequestHeaders, emitReceivedHeaders } = await import("@/lib/consoleLogBuffer");
+  const { getConsoleLogSettings, emitRequestHeaders } = await import("@/lib/consoleLogBuffer");
   const consoleSettings = getConsoleLogSettings();
 
-  // Emit headers received from the client app (Aplikasi → 9Router)
-  if (consoleSettings.showReceivedHeaders && clientRawRequest) {
-    emitReceivedHeaders(clientRawRequest.headers || {}, clientRawRequest.endpoint);
-  }
   reqLogger.logRawRequest(body);
   log?.debug?.("FORMAT", `${sourceFormat} → ${targetFormat} | stream=${stream}`);
 
