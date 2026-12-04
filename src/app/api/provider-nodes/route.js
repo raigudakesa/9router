@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createProviderNode, getProviderNodes } from "@/models";
 import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders } from "@/lib/customHeaders.js";
+import { normalizeTlsEmulation } from "open-sse/services/tlsEmulationClient.js";
 import { OPENAI_COMPATIBLE_PREFIX, ANTHROPIC_COMPATIBLE_PREFIX, CUSTOM_EMBEDDING_PREFIX } from "@/shared/constants/providers";
 import { generateId } from "@/shared/utils";
 
@@ -75,6 +76,7 @@ export async function POST(request) {
         fallbackHeaders,
         renameHeaders,
         forceTls13Ciphers: body.forceTls13Ciphers === true,
+        tlsEmulation: normalizeTlsEmulation(body.tlsEmulation),
       });
       return NextResponse.json({ node }, { status: 201 });
     }
@@ -117,6 +119,7 @@ export async function POST(request) {
         fallbackHeaders,
         renameHeaders,
         forceTls13Ciphers: body.forceTls13Ciphers === true,
+        tlsEmulation: normalizeTlsEmulation(body.tlsEmulation),
       });
       return NextResponse.json({ node }, { status: 201 });
     }

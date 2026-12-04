@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, updateProviderConnection, updateProviderNode } from "@/models";
 import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders } from "@/lib/customHeaders.js";
+import { normalizeTlsEmulation } from "open-sse/services/tlsEmulationClient.js";
 
 // PUT /api/provider-nodes/[id] - Update provider node
 export async function PUT(request, { params }) {
@@ -63,6 +64,7 @@ export async function PUT(request, { params }) {
     }
 
     const forceTls13Ciphers = body.forceTls13Ciphers === true;
+    const tlsEmulation = normalizeTlsEmulation(body.tlsEmulation);
     const updates = {
       name: name.trim(),
       prefix: prefix.trim(),
@@ -71,6 +73,7 @@ export async function PUT(request, { params }) {
       fallbackHeaders,
       renameHeaders,
       forceTls13Ciphers,
+      tlsEmulation,
     };
 
     if (node.type === "openai-compatible") {
@@ -98,6 +101,7 @@ export async function PUT(request, { params }) {
           fallbackHeaders,
           renameHeaders,
           forceTls13Ciphers,
+          tlsEmulation,
         }
       })
     )));

@@ -88,7 +88,7 @@ export async function createProviderNode(data) {
     ...(data.renameHeaders !== undefined ? { renameHeaders: data.renameHeaders } : {}),
     ...(data.testPayload !== undefined ? { testPayload: data.testPayload } : {}),
     ...(data.forceTls13Ciphers !== undefined ? { forceTls13Ciphers: data.forceTls13Ciphers } : {}),
-    createdAt: now,
+    ...(data.tlsEmulation !== undefined ? { tlsEmulation: data.tlsEmulation } : {}),
     updatedAt: now,
   };
   upsert(db, node);

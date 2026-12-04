@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import https from "node:https";
 import { assertPublicUrl } from "@/shared/utils/ssrfGuard.js";
 import { isLocalRequest } from "@/dashboardGuard";
-import { TLS_ECDH_CURVE, tls13CipherList } from "open-sse/utils/proxyFetch.js";
+import { TLS_ECDH_CURVE, tls13CipherList, resolveProxyForUrl } from "open-sse/utils/proxyFetch.js";
+import { resolveEmulationConfig, tlsEmulationFetch } from "open-sse/services/tlsEmulationClient.js";
 
 // Same ClientHello shape as the runtime direct path: the X25519 curve, and the
 // TLS1.3-only suite list when the node opts in.
@@ -59,10 +60,25 @@ const isValidUrl = (url) => {
 
 // Parse error details for user-friendly messages
 const getErrorMessage = (error) => {
+  // wreq-js failures carry no `cause`: an unavailable runtime, a rejected
+  // browser profile, or a cipher list it cannot build are all user-fixable and
+  // must not be reported as "connection failed".
+  const msg = String(error?.message || "");
+  if (error?.name === "TlsEmulationUnavailableError" || msg.includes("wreq-js unavailable")) {
+    return "TLS emulation unavailable — wreq-js is not installed (optional dependency)";
+  }
+  if (msg.includes("Invalid browser profile")) {
+    return "Unknown browser profile — pick one listed by wreq-js";
+  }
+  if (msg.includes("NO_CIPHER_MATCH")) {
+    return "Cipher list rejected — use OpenSSL suite names (ECDHE-…), not TLS1.3-only names";
+  }
+  if (msg.startsWith("Failed to build HTTP client")) return `TLS emulation failed: ${msg.slice(0, 160)}`;
+
   if (error.cause?.code === "ECONNREFUSED") return "Connection refused - provider node offline or unreachable";
   if (error.cause?.code === "ENOTFOUND") return "DNS lookup failed - invalid domain or network issue";
   if (error.cause?.code === "ETIMEDOUT") return "Connection timeout - provider node too slow";
-  if (error.message.includes("timeout")) return "Request timeout (>10s) - provider node not responding";
+  if (msg.includes("timeout")) return "Request timeout (>10s) - provider node not responding";
   if (error.cause?.code === "CERT_HAS_EXPIRED") return "SSL certificate expired";
   if (error.cause?.code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE") return "SSL certificate verification failed";
   if (error.cause?.code) return `Network error: ${error.cause.code}`;
@@ -90,8 +106,21 @@ const getChatErrorMessage = (status) => {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { baseUrl, apiKey, type, modelId, testPayload, forceTls13Ciphers } = body;
+    const { baseUrl, apiKey, type, modelId, testPayload, forceTls13Ciphers, tlsEmulation } = body;
     const tlsOptions = TLS_REQUEST_OPTIONS(forceTls13Ciphers === true);
+    // wreq-js emulation, when configured, replaces the node:https probe so the
+    // "Check" button tests the same handshake the runtime will send.
+    const emulationConfig = resolveEmulationConfig(tlsEmulation);
+    const probe = emulationConfig
+      ? (url, options) => tlsEmulationFetch(url, options, {
+        timeoutMs: 10000,
+        emulation: emulationConfig,
+        // Same egress as the chat path: a proxy that owns the handshake makes
+        // the emulated fingerprint irrelevant, so the probe must be able to
+        // reproduce both outcomes instead of always measuring a direct dial.
+        proxyUrl: resolveProxyForUrl(url, null) || "",
+      })
+      : (url, options) => fetchWithTimeout(url, options, tlsOptions);
 
     // Custom test payload (node editor): layered over the default probe.
     // `model` stays authoritative so the node's real id is used.
@@ -130,14 +159,14 @@ export async function POST(request) {
       if (!modelId?.trim()) {
         return NextResponse.json({ valid: false, error: "Model ID required for embedding validation" });
       }
-      const embedRes = await fetchWithTimeout(`${normalizedBase}/embeddings`, {
+      const embedRes = await probe(`${normalizedBase}/embeddings`, {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${apiKey}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({ model: modelId.trim(), input: "ping" })
-      }, tlsOptions);
+      });
       if (embedRes.ok) {
         const data = await embedRes.json().catch(() => null);
         const dims = Array.isArray(data?.data?.[0]?.embedding) ? data.data[0].embedding.length : null;
@@ -162,14 +191,14 @@ export async function POST(request) {
       }
 
       const modelsUrl = `${normalizedBase}/models`;
-      const res = await fetchWithTimeout(modelsUrl, {
+      const res = await probe(modelsUrl, {
         method: "GET",
         headers: {
           "x-api-key": apiKey,
           "anthropic-version": "2023-06-01",
           "Authorization": `Bearer ${apiKey}`
         }
-      }, tlsOptions);
+      });
 
       if (res.ok) return NextResponse.json({ valid: true });
 
@@ -180,7 +209,7 @@ export async function POST(request) {
 
       // Fallback: try chat/completions if modelId provided
       if (modelId) {
-        const chatRes = await fetchWithTimeout(`${normalizedBase}/chat/completions`, {
+        const chatRes = await probe(`${normalizedBase}/chat/completions`, {
           method: "POST",
           headers: {
             "Authorization": `Bearer ${apiKey}`,
@@ -189,7 +218,7 @@ export async function POST(request) {
             "anthropic-version": "2023-06-01"
           },
           body: JSON.stringify(buildProbeBody(modelId))
-        }, tlsOptions);
+        });
         if (chatRes.ok) {
           return NextResponse.json({ valid: true, method: "chat" });
         }
@@ -211,9 +240,9 @@ export async function POST(request) {
     // Generic compatible-provider validation (default)
     if (!customPayload) {
       const modelsUrl = `${baseUrl.replace(/\/$/, "")}/models`;
-      const res = await fetchWithTimeout(modelsUrl, {
+      const res = await probe(modelsUrl, {
         headers: { "Authorization": `Bearer ${apiKey}` },
-      }, tlsOptions);
+      });
 
       if (res.ok) return NextResponse.json({ valid: true });
 
@@ -228,14 +257,14 @@ export async function POST(request) {
     }
 
     // Chat probe: custom payload, or /models fallback when a model ID is given.
-    const chatRes = await fetchWithTimeout(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    const chatRes = await probe(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify(buildProbeBody(modelId))
-    }, tlsOptions);
+    });
     if (chatRes.ok) {
       return NextResponse.json({ valid: true, method: "chat" });
     }

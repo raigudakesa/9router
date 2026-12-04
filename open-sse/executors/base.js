@@ -1,6 +1,7 @@
 import { HTTP_STATUS, RETRY_CONFIG, DEFAULT_RETRY_CONFIG, resolveRetryEntry, FETCH_CONNECT_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { shouldRefreshCredentials } from "../services/oauthCredentialManager.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
+import { resolveEmulationConfig, tlsEmulationFetch } from "../services/tlsEmulationClient.js";
 import { dbg } from "../utils/debugLog.js";
 import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
@@ -105,6 +106,23 @@ export class BaseExecutor {
     const retryAttemptsByUrl = {};
     const forceFreshSocketByUrl = {};
 
+    // Per-connection TLS emulation (wreq-js). A subclass-provided directFetch
+    // (opencode, qoder) already owns the transport, so only fill the gap for
+    // the generic compatible-provider path. proxyCapable lets proxyAwareFetch
+    // hand the resolved proxy URL to wreq-js, which tunnels it itself.
+    let effectiveDirectFetch = directFetch;
+    if (!effectiveDirectFetch) {
+      const emulation = resolveEmulationConfig(credentials?.providerSpecificData?.tlsEmulation);
+      if (emulation) {
+        const emulatedFetch = (url, options, proxyUrl) => tlsEmulationFetch(
+          url,
+          { method: options.method, headers: options.headers, body: options.body, signal: options.signal },
+          { signal: options.signal, timeoutMs: this.config?.timeoutMs, proxyUrl: proxyUrl || "", emulation },
+        );
+        emulatedFetch.proxyCapable = true;
+        effectiveDirectFetch = emulatedFetch;
+      }
+    }
     // Merge default retry config with provider-specific config
     const retryConfig = { ...DEFAULT_RETRY_CONFIG, ...this.config.retry };
 
@@ -177,8 +195,9 @@ export class BaseExecutor {
           body: bodyStr,
           signal: mergedSignal,
           // Protocol adapters that need their own transport (opencode's TLS
-          // fingerprint) override the direct path; proxies still take priority.
-          ...(directFetch ? { directFetch } : {}),
+          // fingerprint, per-connection wreq-js emulation) override the direct
+          // path; proxies still take priority.
+          ...(effectiveDirectFetch ? { directFetch: effectiveDirectFetch } : {}),
           // Opt-in per connection: a TLS1.3-only cipher list (no legacy TLS1.2 suites).
           ...(credentials?.providerSpecificData?.forceTls13Ciphers === true ? { _tls13Ciphers: true } : {}),
           ...(stripHeaders.length ? { _stripHeaders: stripHeaders } : {}),

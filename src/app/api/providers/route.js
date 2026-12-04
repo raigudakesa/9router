@@ -144,6 +144,7 @@ export async function POST(request) {
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
         ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
         ...(node.forceTls13Ciphers === true ? { forceTls13Ciphers: true } : {}),
+        ...(node.tlsEmulation ? { tlsEmulation: node.tlsEmulation } : {}),
       };
     } else if (isAnthropicCompatibleProvider(provider)) {
       const node = await getProviderNodeById(provider);
@@ -157,6 +158,7 @@ export async function POST(request) {
         ...(node.customHeaders !== undefined ? { customHeaders: node.customHeaders } : {}),
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
         ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
+        ...(node.tlsEmulation ? { tlsEmulation: node.tlsEmulation } : {}),
       };
     } else if (isCustomEmbeddingProvider(provider)) {
       const node = await getProviderNodeById(provider);

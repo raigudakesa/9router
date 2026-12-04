@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+- **Compatible nodes / TLS emulation**: per-node wreq-js TLS impersonation (Grok, Chrome, Firefox, Safari, Edge presets plus a custom browser/OS/OpenSSL cipher list), applied on the direct path and tunneled through a connection proxy by wreq-js itself. Header parity is the default (only the handshake changes); optional browser default headers and HTTP/2 negotiation are separate opt-ins for custom handshakes. wreq-js stays an optional dependency, and "Check" probes the same handshake.
+- **Compatible nodes / TLS emulation**: add an "Oh My Pi (Bun/BoringSSL)" preset reproducing omp's ClientHello (JA3 `ae5f2d…`, 17 BoringSSL suites, MLKEM-first groups, 11 sigalgs, session-ticket/OCSP/SCT/PSK), and resolve custom handshakes as a third preset shape alongside browser profiles and manual cipher lists.
+
 # v0.5.123 (2026-11-22)
 
 ## Features

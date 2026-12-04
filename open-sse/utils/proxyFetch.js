@@ -337,6 +337,17 @@ function normalizeProxyUrl(proxyUrl) {
   }
 }
 
+/**
+ * Resolve the proxy a request to `targetUrl` would actually use: the
+ * connection-level proxy first, then the environment proxy. Exported so the
+ * node-validation probe measures the same egress as the chat path.
+ */
+export function resolveProxyForUrl(targetUrl, proxyOptions) {
+  const connectionProxyUrl = resolveConnectionProxyUrl(targetUrl, proxyOptions);
+  if (connectionProxyUrl) return connectionProxyUrl;
+  return normalizeProxyUrl(getEnvProxyUrl(targetUrl));
+}
+
 function resolveConnectionProxyUrl(targetUrl, proxyOptions) {
   const enabled = proxyOptions?.enabled === true || proxyOptions?.connectionProxyEnabled === true;
   if (!enabled) return null;

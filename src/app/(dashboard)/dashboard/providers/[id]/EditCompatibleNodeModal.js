@@ -33,6 +33,30 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   const [importExportOpen, setImportExportOpen] = useState(false);
   const [testPayloadText, setTestPayloadText] = useState("");
   const [forceTls13Ciphers, setForceTls13Ciphers] = useState(false);
+  const [tlsPreset, setTlsPreset] = useState("off");
+  const [tlsCustom, setTlsCustom] = useState({ browser: "", os: "", cipherList: "" });
+  const [tlsIncludeBrowserHeaders, setTlsIncludeBrowserHeaders] = useState(false);
+  const [tlsHttp2, setTlsHttp2] = useState(false);
+
+  function hydrateTlsEmulation(tlsEmulation) {
+    if (!tlsEmulation || typeof tlsEmulation !== "object") {
+      setTlsPreset("off");
+      setTlsCustom({ browser: "", os: "", cipherList: "" });
+      setTlsIncludeBrowserHeaders(false);
+      setTlsHttp2(false);
+      return;
+    }
+    const { preset, browser, os, cipherList, includeBrowserHeaders, http2 } = tlsEmulation;
+    setTlsIncludeBrowserHeaders(includeBrowserHeaders === true);
+    setTlsHttp2(http2 === true);
+    if (preset) {
+      setTlsPreset(preset);
+      setTlsCustom({ browser: "", os: "", cipherList: "" });
+    } else {
+      setTlsPreset(browser ? "custom" : "off");
+      setTlsCustom({ browser: browser || "", os: os || "", cipherList: cipherList || "" });
+    }
+  }
 
   useEffect(() => {
     if (node) {
@@ -47,6 +71,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       setRenameHeaders(Array.isArray(node.renameHeaders) ? node.renameHeaders.map((h) => ({ ...h })) : []);
       setTestPayloadText(JSON.stringify(node.testPayload || DEFAULT_TEST_PAYLOAD, null, 2));
       setForceTls13Ciphers(node.forceTls13Ciphers === true);
+      hydrateTlsEmulation(node.tlsEmulation);
     }
   }, [node, isAnthropic]);
 
@@ -183,6 +208,9 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
         payload.testPayload = testPayloadValue;
         payload.forceTls13Ciphers = forceTls13Ciphers;
       }
+      // TLS emulation applies to both compatible types; forceTls13Ciphers is
+      // the openai-compatible-only fallback knob.
+      payload.tlsEmulation = buildTlsEmulationConfig();
       payload.customHeaders = normalizeRows(customHeaders);
       payload.fallbackHeaders = normalizeRows(fallbackHeaders).map(({ name, value }) => ({ name, value }));
       payload.renameHeaders = renameHeaders
@@ -193,6 +221,25 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       setSaving(false);
     }
   };
+  function buildTlsEmulationConfig() {
+    if (!tlsPreset || tlsPreset === "off") return null;
+    const extra = {
+      ...(tlsIncludeBrowserHeaders ? { includeBrowserHeaders: true } : {}),
+      ...(tlsHttp2 ? { http2: true } : {}),
+    };
+    if (tlsPreset === "custom") {
+      const config = {
+        ...(tlsCustom.browser.trim() ? { browser: tlsCustom.browser.trim() } : {}),
+        ...(tlsCustom.os.trim() ? { os: tlsCustom.os.trim() } : {}),
+        ...(tlsCustom.cipherList.trim() ? { cipherList: tlsCustom.cipherList.trim() } : {}),
+        ...extra,
+      };
+      // Empty custom fields are not a config: fall back to native TLS instead
+      // of persisting an object the server would drop.
+      return Object.keys(config).length ? config : null;
+    }
+    return { preset: tlsPreset, ...extra };
+  }
 
   const handleValidate = async () => {
     setValidating(true);
@@ -207,6 +254,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
           modelId: checkModelId.trim() || undefined,
           testPayload: isAnthropic ? undefined : testPayloadValue,
           forceTls13Ciphers,
+          tlsEmulation: buildTlsEmulationConfig(),
         }),
       });
       const data = await res.json();
@@ -364,6 +412,87 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
             </p>
           </div>
         )}
+        <div className="flex flex-col gap-1">
+          <Select
+            label="TLS emulation (wreq-js)"
+            value={tlsPreset}
+            onChange={(e) => setTlsPreset(e.target.value)}
+            options={[
+              { value: "off", label: "Off (native Node TLS)" },
+              { value: "grok", label: "Grok (Chrome 146, macOS)" },
+              { value: "chrome_146", label: "Chrome 146 (macOS)" },
+              { value: "chrome_146_win", label: "Chrome 146 (Windows)" },
+              { value: "chrome_128", label: "Chrome 128 (Windows)" },
+              { value: "firefox_128", label: "Firefox 128 (Windows)" },
+              { value: "firefox_135", label: "Firefox 135 (Windows)" },
+              { value: "safari_17", label: "Safari 17.4 (macOS)" },
+              { value: "safari_ios_17", label: "Safari iOS 17.4 (iOS)" },
+              { value: "edge_134", label: "Edge 134 (Windows)" },
+              { value: "ohmpi", label: "Oh My Pi (Bun/BoringSSL)" },
+              { value: "custom", label: "Custom (browser/os/cipher list)" },
+            ]}
+          />
+          {tlsPreset === "custom" && (
+            <div className="flex flex-col gap-1 pl-3 border-l border-neutral-700">
+              <Input
+                label="Browser profile"
+                value={tlsCustom.browser}
+                onChange={(e) => setTlsCustom({ ...tlsCustom, browser: e.target.value })}
+                placeholder="chrome_146"
+              />
+              <Input
+                label="OS"
+                value={tlsCustom.os}
+                onChange={(e) => setTlsCustom({ ...tlsCustom, os: e.target.value })}
+                placeholder="macos / windows / linux / android / ios"
+              />
+              <Input
+                label="Cipher list (OpenSSL names, colon-separated)"
+                value={tlsCustom.cipherList}
+                onChange={(e) => setTlsCustom({ ...tlsCustom, cipherList: e.target.value })}
+                placeholder="ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384"
+              />
+              <p className="text-xs text-neutral-500">
+                Layers on top of the browser profile when one is set. Use OpenSSL-style suite names
+                (ECDHE-…); TLS1.3-only negotiation names are rejected by wreq-js.
+              </p>
+            </div>
+          )}
+          {tlsPreset !== "off" && (
+            <label className="flex items-start gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={tlsIncludeBrowserHeaders}
+                onChange={(e) => setTlsIncludeBrowserHeaders(e.target.checked)}
+                className="w-3.5 h-3.5 accent-primary cursor-pointer shrink-0 mt-0.5"
+              />
+              <span className="text-xs">
+                Also send browser default headers (Accept-Language, Sec-Fetch-*, Priority, TE, UIR).
+                Off keeps the request header set identical to the native path — only the TLS
+                handshake changes. Ignored with a proxy, which owns its own handshake.
+              </span>
+            </label>
+          )}
+          {tlsPreset === "custom" && (
+            <label className="flex items-start gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={tlsHttp2}
+                onChange={(e) => setTlsHttp2(e.target.checked)}
+                className="w-3.5 h-3.5 accent-primary cursor-pointer shrink-0 mt-0.5"
+              />
+              <span className="text-xs">
+                Negotiate HTTP/2 for the custom handshake. Off pins ALPN to HTTP/1.1, matching the
+                native path. Browser presets always use their profile&apos;s own ALPN and ignore this.
+              </span>
+            </label>
+          )}
+          <p className="text-xs text-neutral-500">
+            Emulates a browser TLS fingerprint via wreq-js (optional dependency, downloaded on first
+            use). Takes precedence over &quot;Direct TLS fingerprint&quot;. With a connection proxy,
+            wreq-js tunnels it itself and still owns the upstream handshake.
+          </p>
+        </div>
         <div className="flex gap-2">
           <Button onClick={handleSubmit} fullWidth disabled={!formData.name.trim() || !formData.prefix.trim() || !formData.baseUrl.trim() || saving || hasInvalidHeader || !!testPayloadError}>
             {saving ? "Saving..." : "Save"}
