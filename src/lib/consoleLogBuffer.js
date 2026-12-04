@@ -164,3 +164,19 @@ export function emitReceivedHeaders(headers, endpoint) {
   }
 }
 
+// Seed the in-memory settings from the DB at server boot. Only the /api/settings
+// PATCH calls setConsoleLogSettings, so without this the buffer resets to its
+// defaults on every restart while the toggles still read On in the UI.
+export async function hydrateConsoleLogSettings() {
+  try {
+    const { getSettings } = await import("@/lib/db/index.js");
+    const settings = await getSettings();
+    setConsoleLogSettings({
+      showRequestHeaders: settings.consoleLogShowRequestHeaders === true,
+      showReceivedHeaders: settings.consoleLogShowReceivedHeaders === true,
+    });
+  } catch (e) {
+    console.warn("[ConsoleLog] settings hydrate failed:", e?.message || e);
+  }
+}
+

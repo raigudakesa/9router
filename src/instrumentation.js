@@ -1,7 +1,8 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { initConsoleLogCapture } = await import("@/lib/consoleLogBuffer");
+    const { initConsoleLogCapture, hydrateConsoleLogSettings } = await import("@/lib/consoleLogBuffer");
     initConsoleLogCapture();
+    await hydrateConsoleLogSettings();
 
     // Server-only: lets capabilities.js read the synced catalog without pulling
     // node:fs into the dashboard's browser bundle.

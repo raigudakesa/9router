@@ -82,6 +82,15 @@ async function readRaw() {
 // Merge raw settings with defaults; backward-compat for missing keys
 export function mergeWithDefaults(raw) {
   const merged = { ...DEFAULT_SETTINGS, ...(raw || {}) };
+  // Renamed key: consoleLogShowResponseHeaders → consoleLogShowReceivedHeaders (872b9e79).
+  // mergeWithDefaults backfills from DEFAULT_SETTINGS, so the old value would otherwise
+  // never reach the key the UI and header emitter read.
+  if (
+    raw?.consoleLogShowResponseHeaders !== undefined &&
+    raw?.consoleLogShowReceivedHeaders === undefined
+  ) {
+    merged.consoleLogShowReceivedHeaders = raw.consoleLogShowResponseHeaders;
+  }
   for (const [key, defVal] of Object.entries(DEFAULT_SETTINGS)) {
     if (merged[key] === undefined) {
       if (
