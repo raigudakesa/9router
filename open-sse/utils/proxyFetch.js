@@ -421,7 +421,10 @@ function buildProxyAgentOptions(uri, forceInsecure = false) {
 // ISP DPI (VN → api.anthropic.com) RSTs Node's default TLS ClientHello curve
 // list; a single curve rewrites the fingerprint enough to pass. Empirically:
 // default agent = ECONNRESET 100%, X25519 = through 100%.
-export const TLS_ECDH_CURVE = process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519";
+// Upstream: Node 22 / OpenSSL 3.6 sends the PQ-hybrid X25519MLKEM768 group by
+// default, which some ISP DPI resets; classical groups pass, with NIST fallbacks
+// for older servers. Exported for the provider-nodes validate route.
+export const TLS_ECDH_CURVE = process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519:P-256:P-384";
 
 // TLS 1.3-only ClientHello: offering no legacy (TLS 1.2) suite makes the handshake
 // fingerprint stop looking like a stock Node client. Opt-in per connection
