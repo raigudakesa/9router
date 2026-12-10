@@ -89,6 +89,7 @@ export async function createProviderNode(data) {
     ...(data.testPayload !== undefined ? { testPayload: data.testPayload } : {}),
     ...(data.forceTls13Ciphers !== undefined ? { forceTls13Ciphers: data.forceTls13Ciphers } : {}),
     ...(data.tlsEmulation !== undefined ? { tlsEmulation: data.tlsEmulation } : {}),
+    createdAt: data.createdAt ?? now,
     updatedAt: now,
   };
   upsert(db, node);

@@ -509,7 +509,13 @@ async function getDispatcher(proxyUrl, insecure = false, forceFreshSocket = fals
     return forceFreshSocket ? getFreshRetryDispatcher(insecure, tls13Ciphers) : getDirectDispatcher(insecure, tls13Ciphers);
   }
 
-  const key = `${normalized}::${insecure ? "insecure" : "secure"}`;
+  // Same keep-alive cap as the direct agent: an idle CONNECT tunnel that the proxy or its
+  // upstream dropped without a TCP RST must not be reused. forceFreshSocket gets its own
+  // no-keep-alive dispatcher so a retry never lands on the poisoned pooled tunnel.
+  const { keepAliveTimeout, keepAliveMaxTimeout } = forceFreshSocket
+    ? { keepAliveTimeout: FRESH_RETRY_KEEPALIVE_TIMEOUT_MS, keepAliveMaxTimeout: FRESH_RETRY_KEEPALIVE_TIMEOUT_MS }
+    : resolveKeepAliveTimeouts();
+  const key = `${normalized}::${insecure ? "insecure" : "secure"}::${keepAliveTimeout}::${keepAliveMaxTimeout}`;
   if (!proxyDispatchers.has(key)) {
     // Evict oldest entry if max size reached
     if (proxyDispatchers.size >= MEMORY_CONFIG.proxyDispatchersMaxSize) {
@@ -520,10 +526,15 @@ async function getDispatcher(proxyUrl, insecure = false, forceFreshSocket = fals
     const dispatcher = new ProxyAgent({
       ...tlsOptions,
       connect: EYEBALLS_CONNECT,
+      // Proxy-connection TLS and request TLS both come from buildProxyAgentOptions;
+      // its requestTls spreads AFTER ecdhCurve so an absent CA never clobbers the curve,
+      // and insecure mode carries rejectUnauthorized:false the same way.
       requestTls: {
         ecdhCurve: TLS_ECDH_CURVE,
         ...(tlsOptions.requestTls || {}),
       },
+      keepAliveTimeout,
+      keepAliveMaxTimeout,
     });
     proxyDispatchers.set(key, dispatcher);
   }
@@ -550,7 +561,8 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
     // Protocol adapters may need Node's HTTP/1 transport on the direct path.
     // Keep proxy/no-proxy resolution and strict-proxy enforcement here.
     if (!proxyUrl && options.directFetch) {
-      return await options.directFetch(url, { ...options, headers: applyDispatchHeaders(options.headers, strip, force, renames) });
+      const directOptions = forceFreshSocket ? { ...options, forceFreshSocket } : options;
+      return await options.directFetch(url, { ...directOptions, headers: applyDispatchHeaders(directOptions.headers, strip, force, renames) });
     }
     const dispatcher = withHeaderStrip(await getDispatcher(proxyUrl, false, forceFreshSocket, tls13Ciphers), strip, force, renames);
     return await rawFetch(url, { ...options, dispatcher });
@@ -566,11 +578,11 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
       return await rawFetch(url, { ...options, dispatcher: insecureDispatcher });
     }
 
-    // Stale keep-alive recovery: a pooled socket died before returning headers. Replay
-    // once on the fresh-socket dispatcher instead of waiting out the connect timeout.
+    // Stale keep-alive recovery: a pooled socket (direct, or a CONNECT tunnel through the
+    // proxy) died before returning headers. Replay once on the fresh-socket dispatcher
+    // instead of waiting out the connect timeout.
     if (
-      !proxyUrl
-      && !forceFreshSocket
+      !forceFreshSocket
       && !options.directFetch
       && !options.signal?.aborted
       && isBodyReplaySafe(options.body)
@@ -719,7 +731,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
   const tlsOptions = options;
   if (proxyUrl && options?.directFetch?.proxyCapable === true) {
     try {
-      const res = await tlsOptions.directFetch(url, { ...options, headers: applyDispatchHeaders(options.headers, stripNames, options._forceHeaders, options._renameHeaders), proxyUrl }, proxyUrl);
+      const res = await options.directFetch(url, { ...options, proxyUrl, ...(forceFreshSocket ? { forceFreshSocket } : {}), headers: applyDispatchHeaders(options.headers, stripNames, options._forceHeaders, options._renameHeaders) }, proxyUrl);
       // Reported only after the adapter that holds the tunnel returned.
       const via = res?.headers?.get?.("x-9r-proxy-via");
       dbg("PROXY", `PROXY ROUTING VERIFIED | ${safeTargetHost(targetUrl)} | transport=adapter | proxy=${via || safeProxyHost(proxyUrl)} | status=${res?.status}`);

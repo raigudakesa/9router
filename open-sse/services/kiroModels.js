@@ -190,9 +190,19 @@ async function fetchKiroCatalogRaw(credentials, signal) {
     throw new Error(`Kiro runtime region "${region}" is not a valid AWS region`);
   }
 
+  // Mirror the TokenType decision used by the executor, CreateResponse and
+  // usage call sites: API-key credentials are account-bound with a null
+  // profileArn by design, so the request must identify as API_KEY (and omit
+  // profileArn, like KiroService.validateApiKey) — without it upstream reads
+  // the call as an OAuth request and answers 400 "Invalid profileArn" (#6000).
+  // External-IdP tokens likewise need EXTERNAL_IDP to bind to their profile.
+  const authMethod = psd.authMethod;
+  const isApiKey = authMethod === "api_key";
+  const isExternalIdp = authMethod === "external_idp";
+
   const params = new URLSearchParams();
   params.set("origin", "AI_EDITOR");
-  if (profileArn) params.set("profileArn", profileArn);
+  if (profileArn && !isApiKey) params.set("profileArn", profileArn);
 
   // Ordered endpoints: region-matched host first, then us-east-1 fallback.
   const endpoints = [
@@ -204,7 +214,12 @@ async function fetchKiroCatalogRaw(credentials, signal) {
 
   const headers = {
     ...buildKiroFingerprintHeaders(credentials),
-    "Authorization": `Bearer ${credentials?.accessToken || ""}`
+    "Authorization": `Bearer ${credentials?.accessToken || ""}`,
+    ...(isApiKey
+      ? { "TokenType": "API_KEY" }
+      : isExternalIdp
+        ? { "TokenType": "EXTERNAL_IDP" }
+        : {})
   };
 
   let lastError;
