@@ -35,3 +35,8 @@ tests/unit/mimo-free.live.test.js :: MiMo Free anti-abuse gate (live) chat WITH 
 # which is not part of this repository.
 tests/unit/db-benchmark.test.js :: <suite failed to load>
 tests/unit/embeddings.cloud.test.js :: <suite failed to load>
+
+# Upstream v0.6.1 rewrote cli-tools/components/BaseUrlSelect.js (select -> Modal picker) but kept
+# the old source-string assertions in this test, so it fails on a clean upstream/master too.
+# Drop this line once upstream updates the test (or delete it if the fork reverts the component).
+tests/unit/codex-settings-refresh.test.js :: Codex settings refresh keeps an unmatched active URL in the custom endpoint slot
