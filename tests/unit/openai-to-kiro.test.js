@@ -307,8 +307,7 @@ describe("openaiToKiroRequest", () => {
 
       expect(systemPromptOf(result)).toContain("<max_thinking_length>1024</max_thinking_length>");
       expect(result.additionalModelRequestFields).toEqual({
-        thinking: { type: "adaptive", display: "summarized" },
-        output_config: { effort: "low" },
+        thinking: { type: "enabled", budget_tokens: 1024 },
       });
     });
 
@@ -322,8 +321,7 @@ describe("openaiToKiroRequest", () => {
 
       expect(systemPromptOf(result)).toContain("<max_thinking_length>24576</max_thinking_length>");
       expect(result.additionalModelRequestFields).toEqual({
-        thinking: { type: "adaptive", display: "summarized" },
-        output_config: { effort: "high" },
+        thinking: { type: "enabled", budget_tokens: 24576 },
       });
     });
 
@@ -523,14 +521,13 @@ describe("openaiToKiroRequest", () => {
     it("defaults future Kiro model ids to additionalModelRequestFields support", () => {
       const body = {
         reasoning_effort: "high",
-        messages: [{ role: "user", content: "Future model id should get adaptive fields" }]
+        messages: [{ role: "user", content: "Future model id should get a thinking budget" }]
       };
 
       const result = openaiToKiroRequest("claude-sonnet-4.60", body, true, {});
 
       expect(result.additionalModelRequestFields).toEqual({
-        thinking: { type: "adaptive", display: "summarized" },
-        output_config: { effort: "high" },
+        thinking: { type: "enabled", budget_tokens: 24576 },
       });
     });
 
@@ -543,8 +540,9 @@ describe("openaiToKiroRequest", () => {
       const result = openaiToKiroRequest("claude-sonnet-4.6", body, true, {});
 
       expect(systemPromptOf(result)).toContain("<max_thinking_length>32000</max_thinking_length>");
-      // 4.6 models accept max on Kiro (7894f3d3); only xhigh clamps to high there.
-      expect(result.additionalModelRequestFields?.output_config?.effort).toBe("max");
+      expect(result.additionalModelRequestFields).toEqual({
+        thinking: { type: "enabled", budget_tokens: 32000 },
+      });
     });
 
     it("clamps OpenAI Responses reasoning.effort xhigh to max_thinking_length 32000", () => {
@@ -556,7 +554,9 @@ describe("openaiToKiroRequest", () => {
       const result = openaiToKiroRequest("claude-sonnet-4.6", body, true, {});
 
       expect(systemPromptOf(result)).toContain("<max_thinking_length>32000</max_thinking_length>");
-      expect(result.additionalModelRequestFields?.output_config?.effort).toBe("high");
+      expect(result.additionalModelRequestFields).toEqual({
+        thinking: { type: "enabled", budget_tokens: 32000 },
+      });
     });
 
     it("uses Claude thinking.budget_tokens as max_thinking_length", () => {
