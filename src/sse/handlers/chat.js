@@ -184,7 +184,7 @@ export async function handleChat(request, clientRawRequest = null) {
   // routing consults getCapabilitiesForModel (otherwise cold-start custom models look text-only).
   await warmCustomModelCaps();
 
-  const context = { clientRawRequest, request, apiKey, settings, keyAccess, sessionId };
+  const context = { clientRawRequest, request, apiKey, settings, keyAccess, sessionId, directTarget: true };
   const comboModels = await getComboModels(modelStr);
   if (comboModels) return handleChatCombo(body, modelStr, comboModels, context);
 
@@ -227,7 +227,7 @@ async function handleChatCombo(body, modelStr, comboModels, context) {
     comboLookup = Object.fromEntries((await getCombos()).map((c) => [c.name, c.models]));
   }
   const capabilityRank = required.size ? createCapabilityRanker(required, comboLookup, path) : null;
-  const child = { ...context, path, comboLookup, deferUnsupported: null };
+  const child = { ...context, path, comboLookup, deferUnsupported: null, directTarget: false };
   if (comboStrategy === "fusion") {
     const panel = [];
     const remaining = [];
@@ -272,7 +272,19 @@ async function handleChatCombo(body, modelStr, comboModels, context) {
 
   const augmented = augmentModelsWithCapacityAdapter(members, required, settings, capabilityRank);
   // The outer key grants original members only; adapter additions still need explicit access.
-  const models = await filterAdapterModels(keyAccess, augmented, members, required, settings);
+  // The gateway-selected vision/audio adapters may bypass a restricted key's allow
+  // list only when the requested combo expands to real model leaves; when a member
+  // is itself a nested combo the adapter would be an extra route the key never
+  // asked for, so it stays on the allow-list check (matches upstream).
+  const memberIsNestedCombo = (m) => !m.includes("/") && !!comboLookup?.[m];
+  const directTarget = !!context.directTarget && !members.some(memberIsNestedCombo);
+  const models = await filterAdapterModels(
+    keyAccess,
+    augmented,
+    members,
+    directTarget ? required : undefined,
+    directTarget ? settings : undefined,
+  );
   const adapterAdded = models.filter((m) => !members.includes(m));
   const comboStickyLimit = settings.comboStickyRoundRobinLimit;
   log.info("CHAT", `Combo "${modelStr}" with ${models.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit})`);

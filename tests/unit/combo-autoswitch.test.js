@@ -168,6 +168,11 @@ vi.mock("@/lib/localDb", () => ({
   getSettings: async () => routing.settings,
   getProviderNodes: async () => [],
   getModelAliases: async () => ({}),
+  // The fork's chat handler resolves per-custom-model caps on every routed
+  // member; a hand-rolled factory exports only what it lists, so the symbol has
+  // to exist here or the call path dies with a TypeError.
+  getCustomModelCaps: async () => null,
+  getCustomModels: async () => [],
 }));
 vi.mock("@/sse/services/auth.js", () => ({
   extractApiKey: () => null,
