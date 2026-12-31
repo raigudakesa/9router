@@ -20,6 +20,11 @@ async function setup() {
       },
     },
   }));
+  // Upstream guards /api/providers + /api/provider-nodes behind the dashboard
+  // session; these tests drive the handlers directly with no cookie.
+  vi.doMock("@/dashboardGuard", () => ({
+    requireDashboardApiAccess: async () => null,
+  }));
   const { POST: POST_CONN } = await import("@/app/api/providers/route.js");
   const { PUT } = await import("@/app/api/provider-nodes/[id]/route.js");
   const { createProviderNode, getProviderConnections, getProviderNodeById } =
@@ -43,6 +48,7 @@ afterEach(() => {
   // clear it, so without this the next test would reuse a closed database.
   try { globalThis._dbAdapter = { instance: null, initPromise: null, logged: false }; } catch {}
   vi.doUnmock("next/server");
+  vi.doUnmock("@/dashboardGuard");
   vi.resetModules();
   vi.clearAllMocks();
   cleanup(); cleanup = () => {};

@@ -825,25 +825,6 @@ exports[`GOLDEN buildHeaders (default executor providers) > gemini-web → heade
 }
 `;
 
-exports[`GOLDEN buildHeaders (default executor providers) > gitlab → headers (apiKey / oauth) 1`] = `
-{
-  "apiKey": {
-    "Accept": "text/event-stream",
-    "Authorization": "Bearer <TOK>",
-    "Content-Type": "application/json",
-  },
-  "nonStream": {
-    "Authorization": "Bearer <TOK>",
-    "Content-Type": "application/json",
-  },
-  "oauth": {
-    "Accept": "text/event-stream",
-    "Authorization": "Bearer <TOK>",
-    "Content-Type": "application/json",
-  },
-}
-`;
-
 exports[`GOLDEN buildHeaders (default executor providers) > glm → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -1796,6 +1777,25 @@ exports[`GOLDEN buildHeaders (default executor providers) > uc-web → headers (
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > upstage → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > venice → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -2172,13 +2172,6 @@ exports[`GOLDEN buildUrl (default executor providers) > gemini-web → url (stre
 }
 `;
 
-exports[`GOLDEN buildUrl (default executor providers) > gitlab → url (stream + non-stream) 1`] = `
-{
-  "nonStream": "https://gitlab.com/api/v4/chat/completions",
-  "stream": "https://gitlab.com/api/v4/chat/completions",
-}
-`;
-
 exports[`GOLDEN buildUrl (default executor providers) > glm → url (stream + non-stream) 1`] = `
 {
   "nonStream": "https://api.z.ai/api/anthropic/v1/messages?beta=true",
@@ -2491,6 +2484,13 @@ exports[`GOLDEN buildUrl (default executor providers) > uc-web → url (stream +
 {
   "nonStream": "https://internal.chatuncensored.ai",
   "stream": "https://internal.chatuncensored.ai",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > upstage → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://api.upstage.ai/v1/chat/completions",
+  "stream": "https://api.upstage.ai/v1/chat/completions",
 }
 `;
 
