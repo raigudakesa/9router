@@ -404,6 +404,7 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
       log,
       clientRawRequest,
       connectionId: credentials.connectionId,
+      queueWaitMs: slot.queueWaitMs || 0,
       userAgent,
       apiKey,
       ccFilterNaming: !!chatSettings.ccFilterNaming,

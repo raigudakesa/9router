@@ -53,12 +53,13 @@ function retryAfterMs(slot, limits) {
   return 1_000;
 }
 
-function grant(slot) {
+function grant(slot, queueWaitMs = 0) {
   slot.active += 1;
   slot.sent.push(Date.now());
   let released = false;
   return {
     ok: true,
+    queueWaitMs,
     release: () => {
       if (released) return;
       released = true;
@@ -92,7 +93,7 @@ function pump(slot, limits) {
       slot.queue.shift();
       clearWaiter(waiter);
       waiter.settled = true;
-      waiter.resolve(grant(slot));
+      waiter.resolve(grant(slot, Date.now() - waiter.enqueuedAt));
       continue;
     }
     if (blockedReason(slot, activeLimits) === "rpm" && !slot.timer) {
@@ -132,6 +133,7 @@ export function acquireConnectionSlot(connectionId, limits, { signal, maxWaitMs 
     const waiter = {
       resolve,
       settled: false,
+      enqueuedAt: Date.now(),
       signal,
       onAbort: () => {
         if (waiter.settled) return;

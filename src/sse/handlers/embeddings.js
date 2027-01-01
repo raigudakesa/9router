@@ -134,7 +134,7 @@ export async function handleEmbeddings(request) {
       continue;
     }
 
-    log.info("AUTH", `\x1b[32mUsing ${provider} account: ${credentials.connectionName}\x1b[0m`);
+    log.info("AUTH", `\x1b[32mUsing ${provider} account: ${credentials.connectionName}\x1b[0m${slot.queueWaitMs > 0 ? ` · QUEUED:${slot.queueWaitMs}ms` : ""}`);
 
     try {
     const refreshedCredentials = await checkAndRefreshToken(provider, credentials);
