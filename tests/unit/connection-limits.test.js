@@ -109,6 +109,34 @@ describe("applyForwardAllHeaders", () => {
     expect(out).toEqual({ "x-session-id": "sess-1", "user-agent": "my-client" });
   });
 
+  it("never forwards 9Router's own x-9r gateway headers", () => {
+    const out = applyForwardAllHeaders({}, {
+      "x-9r-real-ip": "127.0.0.1",
+      "x-9r-peer-token": "secret",
+      "x-9r-via-proxy": "1",
+      "x-9r-cli-token": "cli",
+      "x-session-id": "sess-1",
+    });
+    expect(out).toEqual({ "x-session-id": "sess-1" });
+  });
+
+  it("drops x-forwarded-, cf- and cdn- header families", () => {
+    const out = applyForwardAllHeaders({}, {
+      "x-forwarded-for": "203.0.113.9",
+      "x-forwarded-host": "evil.example",
+      "x-forwarded-proto": "https",
+      "x-forwarded-port": "443",
+      "cf-connecting-ip": "203.0.113.9",
+      "cf-ray": "8abc",
+      "CF-IPCountry": "ID",
+      "cdn-loop": "cloudflare",
+      "cdn-cache": "HIT",
+      "x-session-id": "sess-1",
+      "x-9router-token-saver": "on",
+    });
+    expect(out).toEqual({ "x-session-id": "sess-1", "x-9router-token-saver": "on" });
+  });
+
   it("keeps base headers when nothing is forwarded", () => {
     const out = applyForwardAllHeaders({}, null);
     expect(out).toEqual({});

@@ -252,13 +252,22 @@ const FORWARD_DROP = new Set([
 // headers the client sent 9router, minus transport/auth/encoding names. Blank
 // values and the runtime's synthetic User-Agent (node, undici/x) are not client
 // headers, so neither is forwarded.
+//
+// Prefixes never forwarded:
+// - `proxy-*` hop-by-hop.
+// - `x-9r-*` 9Router's own bookkeeping stamped on the inbound request (real IP,
+//   peer token, proxy marker, CLI token) by custom-server.js, never client-sent.
+// - `x-forwarded-*`, `cf-*`, `cdn-*` reveal the client's origin/edge/proxy
+//   chain, so they are dropped even when a client sends them itself.
+const FORWARD_DROP_PREFIXES = ["proxy-", "x-9r-", "x-forwarded-", "cf-", "cdn-"];
+
 export function applyForwardAllHeaders(headers, requestHeaders) {
   if (!requestHeaders || typeof requestHeaders !== "object") return headers;
   const out = {};
   for (const [name, value] of Object.entries(requestHeaders)) {
     if (typeof name !== "string" || !name.trim()) continue;
     const lower = name.toLowerCase();
-    if (FORWARD_DROP.has(lower) || lower.startsWith("proxy-")) continue;
+    if (FORWARD_DROP.has(lower) || FORWARD_DROP_PREFIXES.some((p) => lower.startsWith(p))) continue;
     if (value === undefined || value === null) continue;
     const str = String(value);
     if (str.trim() === "") continue;
