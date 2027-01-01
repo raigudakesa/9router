@@ -19,6 +19,7 @@ export default function AddCustomEmbeddingModal({ isOpen, onClose, onCreated, on
   const [checkModelId, setCheckModelId] = useState("");
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
+  const [autoImpersonateUpstream, setAutoImpersonateUpstream] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -31,8 +32,10 @@ export default function AddCustomEmbeddingModal({ isOpen, onClose, onCreated, on
         prefix: node.prefix || "",
         baseUrl: node.baseUrl || DEFAULT_BASE_URL,
       });
+      setAutoImpersonateUpstream(node.autoImpersonateUpstream === true);
     } else {
       setFormData({ name: "", prefix: "", baseUrl: DEFAULT_BASE_URL });
+      setAutoImpersonateUpstream(false);
     }
   }, [isOpen, isEdit, node]);
 
@@ -47,6 +50,7 @@ export default function AddCustomEmbeddingModal({ isOpen, onClose, onCreated, on
         prefix: formData.prefix,
         baseUrl: formData.baseUrl,
       };
+      payload.autoImpersonateUpstream = autoImpersonateUpstream;
       if (!isEdit) payload.type = "custom-embedding";
 
       const res = await fetch(url, {
@@ -131,6 +135,22 @@ export default function AddCustomEmbeddingModal({ isOpen, onClose, onCreated, on
           placeholder="https://api.voyageai.com/v1"
           hint="Most embedding APIs are OpenAI-compatible: Voyage, Cohere, Jina, Mistral, Together..."
         />
+        <div className="flex flex-col gap-1">
+          <label className="flex items-start gap-1.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoImpersonateUpstream}
+              onChange={(e) => setAutoImpersonateUpstream(e.target.checked)}
+              className="w-3.5 h-3.5 accent-primary cursor-pointer shrink-0 mt-0.5"
+            />
+            <span className="text-sm font-medium">Auto Impersonate Request Upstream</span>
+          </label>
+          <p className="text-xs text-neutral-500">
+            Detect the calling harness from its User-Agent and send that harness&apos;s headers
+            and TLS fingerprint upstream, keeping the request body. Unknown User-Agents are
+            rejected with HTTP 400.
+          </p>
+        </div>
         <Input
           label="API Key (for Check)"
           type="password"
@@ -179,5 +199,6 @@ AddCustomEmbeddingModal.propTypes = {
     name: PropTypes.string,
     prefix: PropTypes.string,
     baseUrl: PropTypes.string,
+    autoImpersonateUpstream: PropTypes.bool,
   }),
 };

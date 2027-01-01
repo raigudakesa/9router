@@ -70,6 +70,7 @@ export async function PUT(request, { params }) {
 
     const forceTls13Ciphers = body.forceTls13Ciphers === true;
     const tlsEmulation = normalizeTlsEmulation(body.tlsEmulation);
+    const autoImpersonateUpstream = body.autoImpersonateUpstream === true;
     const updates = {
       name: name.trim(),
       prefix: prefix.trim(),
@@ -82,6 +83,7 @@ export async function PUT(request, { params }) {
       forwardAllHeaders: limits.forwardAllHeaders,
       forceTls13Ciphers,
       tlsEmulation,
+      autoImpersonateUpstream,
     };
 
     if (node.type === "openai-compatible") {
@@ -117,6 +119,7 @@ export async function PUT(request, { params }) {
           forwardAllHeaders: limits.forwardAllHeaders,
           forceTls13Ciphers,
           tlsEmulation,
+          autoImpersonateUpstream,
         }
       })
     )));

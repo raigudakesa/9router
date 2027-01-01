@@ -158,6 +158,7 @@ export async function POST(request) {
         ...(node.forwardAllHeaders === true ? { forwardAllHeaders: true } : {}),
         ...(node.forceTls13Ciphers === true ? { forceTls13Ciphers: true } : {}),
         ...(node.tlsEmulation ? { tlsEmulation: node.tlsEmulation } : {}),
+        ...(node.autoImpersonateUpstream === true ? { autoImpersonateUpstream: true } : {}),
       };
     } else if (isAnthropicCompatibleProvider(provider)) {
       const node = await getProviderNodeById(provider);
@@ -175,6 +176,7 @@ export async function POST(request) {
         ...(node.requestsPerMinute != null ? { requestsPerMinute: node.requestsPerMinute } : {}),
         ...(node.forwardAllHeaders === true ? { forwardAllHeaders: true } : {}),
         ...(node.tlsEmulation ? { tlsEmulation: node.tlsEmulation } : {}),
+        ...(node.autoImpersonateUpstream === true ? { autoImpersonateUpstream: true } : {}),
       };
     } else if (isCustomEmbeddingProvider(provider)) {
       const node = await getProviderNodeById(provider);
@@ -191,6 +193,7 @@ export async function POST(request) {
         ...(node.maxConcurrency != null ? { maxConcurrency: node.maxConcurrency } : {}),
         ...(node.requestsPerMinute != null ? { requestsPerMinute: node.requestsPerMinute } : {}),
         ...(node.forwardAllHeaders === true ? { forwardAllHeaders: true } : {}),
+        ...(node.autoImpersonateUpstream === true ? { autoImpersonateUpstream: true } : {}),
       };
     }
 

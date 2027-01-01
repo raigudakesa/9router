@@ -5,6 +5,7 @@
 import { checkFallbackError, formatRetryAfter } from "./accountFallback.js";
 import { classifyClaudeError } from "../utils/claudeCloaking.js";
 import { unavailableResponse } from "../utils/error.js";
+import { isTerminalErrorResponse } from "./harnessAutoImpersonate.js";
 import { CAPABILITY_TIER, createCapabilityRanker } from "./capacityAdapter.js";
 import { parseModel } from "./model.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
@@ -571,6 +572,13 @@ export async function handleComboChat({
         continue;
       }
 
+      // A client-side rejection (e.g. unknown harness) ends the whole request:
+      // rotating to another member would hide the cause from the caller.
+      if (isTerminalErrorResponse(result)) {
+        log.warn("COMBO", `Model ${modelStr} rejected the request (${result.status}), no fallback`, { status: result.status });
+        return result;
+      }
+
       // If the model that failed was the session-sticky model, clear it so next turns re-evaluate
       onFailure?.(modelStr);
 
@@ -890,6 +898,10 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
     if (!res) { log.warn("FUSION", `Panel ${model} dropped (straggler/timeout)`); continue; }
     if (res.__timeout) { log.warn("FUSION", `Panel ${model} timed out`); continue; }
     if (res.__error) { log.warn("FUSION", `Panel ${model} threw`, { error: res.__error?.message || String(res.__error) }); continue; }
+    if (isTerminalErrorResponse(res)) {
+      log.warn("FUSION", `Panel ${model} rejected the request (${res.status}), no fallback`, { status: res.status });
+      return res;
+    }
     if (!res.ok) { log.warn("FUSION", `Panel ${model} failed`, { status: res.status }); continue; }
     try {
       const json = await res.clone().json();

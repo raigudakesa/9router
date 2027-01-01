@@ -8,7 +8,8 @@ import {
   isValidApiKey,
 } from "../services/auth.js";
 import { getSettings } from "@/lib/localDb";
-import { getCustomModelCaps, getCustomModels, findProviderNode } from "@/models";
+import { getCustomModelCaps, getCustomModels, findProviderNode, getProviderNodeById } from "@/models";
+import { isOpenAICompatibleProvider, isAnthropicCompatibleProvider } from "@/shared/constants/providers";
 import { handleAntigravityQuotaError, clearAntigravityStrikes } from "../services/antigravityQuota.js";
 import { getCombos } from "@/lib/db/index.js";
 import { getModelInfo, getComboModels } from "../services/model.js";
@@ -40,6 +41,7 @@ import { detectClientTool } from "open-sse/utils/clientDetector.js";
 import { CLAUDE_COMPACT_HEADER, CLAUDE_COMPACT_TRIGGERS, isValidClaudeCompactModel } from "@/shared/constants/cliTools.js";
 import { acquireWithRetry, connectionLimitResponse } from "../services/connectionLimiter.js";
 import { releaseOnResponseComplete } from "open-sse/services/rateLimiter.js";
+import { autoImpersonateRejectResponse, isTerminalErrorResponse } from "open-sse/services/harnessAutoImpersonate.js";
 
 function getClaudeCompactModel({ headers, endpoint }, body) {
   const model = headers?.[CLAUDE_COMPACT_HEADER];
@@ -327,6 +329,23 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
 
   const { provider, model } = modelInfo;
 
+  // Auto Impersonate Request Upstream: a node that opts in rejects a request
+  // whose User-Agent matches no known harness, before any credential is used.
+  if (isOpenAICompatibleProvider(provider) || isAnthropicCompatibleProvider(provider)) {
+    const node = await getProviderNodeById(provider);
+    let rejectFormat = "openai";
+    try {
+      if (detectFormatByEndpoint(new URL(request.url, "http://localhost").pathname, body) === "claude") {
+        rejectFormat = "claude";
+      }
+    } catch { /* default to OpenAI format */ }
+    const headers = clientRawRequest?.headers && Object.keys(clientRawRequest.headers).length
+      ? clientRawRequest.headers
+      : request?.headers;
+    const reject = autoImpersonateRejectResponse(node, headers, rejectFormat);
+    if (reject) return reject;
+  }
+
   // Routing shown in the unified "▶" line (client model → provider/model)
 
   // Extract userAgent from request
@@ -448,6 +467,10 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
     });
 
     if (result.success) return releaseOnResponseComplete(result.response, slot.release, request?.signal);
+
+    // A node-level refusal (e.g. wreq-js missing while impersonating TLS) is
+    // not an account problem: hand it back instead of cooling the credential.
+    if (isTerminalErrorResponse(result.response)) { slot.release(); return result.response; }
 
     // A request-scoped Claude failure (model-level 429, entitlement refusal,
     // transport error) belongs to this request. Rotating accounts or cooling

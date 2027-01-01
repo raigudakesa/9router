@@ -38,6 +38,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   const [maxConcurrency, setMaxConcurrency] = useState("");
   const [requestsPerMinute, setRequestsPerMinute] = useState("");
   const [forwardAllHeaders, setForwardAllHeaders] = useState(false);
+  const [autoImpersonateUpstream, setAutoImpersonateUpstream] = useState(false);
   const [tlsPreset, setTlsPreset] = useState("off");
   const [tlsCustom, setTlsCustom] = useState({ browser: "", os: "", cipherList: "" });
   const [tlsIncludeBrowserHeaders, setTlsIncludeBrowserHeaders] = useState(false);
@@ -81,6 +82,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       setMaxConcurrency(node.maxConcurrency != null ? String(node.maxConcurrency) : "");
       setRequestsPerMinute(node.requestsPerMinute != null ? String(node.requestsPerMinute) : "");
       setForwardAllHeaders(node.forwardAllHeaders === true);
+      setAutoImpersonateUpstream(node.autoImpersonateUpstream === true);
       hydrateTlsEmulation(node.tlsEmulation);
     }
   }, [node, isAnthropic]);
@@ -227,6 +229,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       payload.maxConcurrency = maxConcurrency.trim() === "" ? null : Number(maxConcurrency);
       payload.requestsPerMinute = requestsPerMinute.trim() === "" ? null : Number(requestsPerMinute);
       payload.forwardAllHeaders = forwardAllHeaders;
+      payload.autoImpersonateUpstream = autoImpersonateUpstream;
       payload.customHeaders = normalizeRows(customHeaders);
       payload.fallbackHeaders = normalizeRows(fallbackHeaders).map(({ name, value }) => ({ name, value }));
       payload.renameHeaders = renameHeaders
@@ -488,6 +491,22 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
             )}
           </div>
         )}
+        <div className="flex flex-col gap-1">
+          <label className="flex items-start gap-1.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoImpersonateUpstream}
+              onChange={(e) => setAutoImpersonateUpstream(e.target.checked)}
+              className="w-3.5 h-3.5 accent-primary cursor-pointer shrink-0 mt-0.5"
+            />
+            <span className="text-sm font-medium">Auto Impersonate Request Upstream</span>
+          </label>
+          <p className="text-xs text-neutral-500">
+            Detect the calling harness from its User-Agent and send that harness&apos;s headers
+            and TLS fingerprint upstream, keeping the request body. Unknown User-Agents are
+            rejected with HTTP 400. Custom, fallback and rename headers are ignored while active.
+          </p>
+        </div>
         {!isAnthropic && (
           <div className="flex flex-col gap-1">
             <label className="flex items-start gap-1.5 cursor-pointer select-none">
@@ -638,6 +657,7 @@ EditCompatibleNodeModal.propTypes = {
     testPayload: PropTypes.object,
     impersonateHarness: PropTypes.string,
     forceTls13Ciphers: PropTypes.bool,
+    autoImpersonateUpstream: PropTypes.bool,
   }),
   onSave: PropTypes.func.isRequired,
   onClose: PropTypes.func.isRequired,

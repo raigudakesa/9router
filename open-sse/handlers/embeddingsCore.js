@@ -5,6 +5,9 @@ import { refreshWithRetry } from "../services/tokenRefresh.js";
 import { getEmbeddingAdapter } from "./embeddingProviders/index.js";
 import { PROVIDER_ID_TO_ALIAS, getModelParams, getModelUpstreamId } from "../config/providerModels.js";
 import { resolveInputType } from "../config/embeddingParams.js";
+import { tlsEmulationFetch, TlsEmulationUnavailableError } from "../services/tlsEmulationClient.js";
+import { detectHarnessFromHeaders, isAutoImpersonateActive, resolveAutoImpersonateEmulation, TERMINAL_ERROR_HEADER } from "../services/harnessAutoImpersonate.js";
+import { resolveProxyForUrl } from "../utils/proxyFetch.js";
 
 /**
  * Resolve `input_type` for models that declare it (registry `models[].params`).
@@ -86,9 +89,22 @@ export async function handleEmbeddingsCore({
 
   log?.debug?.("EMBEDDINGS", `${provider.toUpperCase()} | ${model} | input=${Array.isArray(input) ? `array[${input.length}]` : "string"}${inputType ? ` | input_type=${inputType}` : ""}`);
 
+  // Auto Impersonate Request Upstream: the harness TLS preset applies here too.
+  const psd = credentials?.providerSpecificData;
+  const harness = isAutoImpersonateActive(psd) ? detectHarnessFromHeaders(credentials?.rawHeaders) : null;
+  const emulation = harness ? resolveAutoImpersonateEmulation(psd, harness) : null;
+  const doFetch = (u, init) => {
+    if (!emulation) return fetch(u, init);
+    return tlsEmulationFetch(u, init, {
+      timeoutMs: FETCH_CONNECT_TIMEOUT_MS,
+      proxyUrl: resolveProxyForUrl(u, psd) || "",
+      emulation,
+    });
+  };
+
   let providerResponse;
   try {
-    providerResponse = await fetch(url, {
+    providerResponse = await doFetch(url, {
       method: "POST",
       headers,
       body: JSON.stringify(requestBody),
@@ -97,6 +113,14 @@ export async function handleEmbeddingsCore({
         : {}),
     });
   } catch (error) {
+    if (error instanceof TlsEmulationUnavailableError) {
+      return createErrorResult(
+        HTTP_STATUS.SERVICE_UNAVAILABLE,
+        `TLS impersonation is required for this node, but wreq-js is unavailable: ${error.message}`,
+        undefined,
+        { [TERMINAL_ERROR_HEADER]: "1" }
+      );
+    }
     const errMsg = formatProviderError(error, provider, model, HTTP_STATUS.BAD_GATEWAY);
     log?.debug?.("EMBEDDINGS", `Fetch error: ${errMsg}`);
     return createErrorResult(HTTP_STATUS.BAD_GATEWAY, errMsg);
@@ -123,7 +147,7 @@ export async function handleEmbeddingsCore({
       try {
         const retryHeaders = adapter.buildHeaders(credentials, ctx);
         const retryUrl = adapter.buildUrl(upstreamModel, credentials, ctx);
-        providerResponse = await fetch(retryUrl, {
+        providerResponse = await doFetch(retryUrl, {
           method: "POST",
           headers: retryHeaders,
           body: JSON.stringify(requestBody),

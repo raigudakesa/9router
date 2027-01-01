@@ -16,6 +16,9 @@ import { updateProviderCredentials, checkAndRefreshToken } from "../services/tok
 import { saveRequestUsage } from "@/lib/usageDb.js";
 import { acquireWithRetry, connectionLimitResponse } from "../services/connectionLimiter.js";
 import { releaseOnResponseComplete } from "open-sse/services/rateLimiter.js";
+import { getProviderNodeById } from "@/models";
+import { autoImpersonateRejectResponse, isTerminalErrorResponse } from "open-sse/services/harnessAutoImpersonate.js";
+import { isCustomEmbeddingProvider } from "@/shared/constants/providers";
 
 function exactEmbeddingUsage(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || raw.estimated === true) return null;
@@ -85,6 +88,14 @@ export async function handleEmbeddings(request) {
   }
 
   const { provider, model } = modelInfo;
+
+  // Auto Impersonate Request Upstream: reject an unknown client harness before
+  // any credential lookup.
+  if (isCustomEmbeddingProvider(provider)) {
+    const node = await getProviderNodeById(provider);
+    const reject = autoImpersonateRejectResponse(node, request.headers, "openai");
+    if (reject) return reject;
+  }
 
   // Per-key access control: checked before any credential lookup.
   const keyAccessDenied = await enforceKeyAccessResolved(await getKeyAccessContext(request), modelStr, provider, model);
@@ -171,6 +182,11 @@ export async function handleEmbeddings(request) {
         }).catch(() => {});
       }
       return releaseOnResponseComplete(result.response, slot.release, request?.signal);
+    }
+
+    if (isTerminalErrorResponse(result.response)) {
+      slot.release();
+      return result.response;
     }
 
     const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model);

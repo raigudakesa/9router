@@ -3,6 +3,7 @@
 
 import { applyForwardAllHeaders, applyHeaderOverrides, applyHeaderRenames, resolveCustomHeaders, REMOVE_HEADER } from "./headerTemplate.js";
 import { getOrResolvePersistent } from "./headerCache.js";
+import { buildAutoImpersonatedHeaders, detectHarnessFromHeaders, isAutoImpersonateActive } from "../services/harnessAutoImpersonate.js";
 
 // Headers the gateway must inject itself even when the client set is forwarded.
 const GATEWAY_HEADERS = new Set([
@@ -27,6 +28,15 @@ export function buildForwardedHeaderSet(baseHeaders, clientForwarded) {
  */
 export function applyCompatibleNodeHeaders(headers, credentials, requestHeaders) {
   const psd = credentials?.providerSpecificData || {};
+  if (isAutoImpersonateActive(psd)) {
+    const harness = detectHarnessFromHeaders(requestHeaders);
+    if (harness) {
+      const impersonated = buildAutoImpersonatedHeaders(headers, harness, requestHeaders, psd.forwardAllHeaders === true);
+      for (const key of Object.keys(headers)) delete headers[key];
+      Object.assign(headers, impersonated);
+      return headers;
+    }
+  }
   const customHeaders = psd.customHeaders;
   const fallbackHeaders = psd.fallbackHeaders;
   const renameHeaders = psd.renameHeaders;

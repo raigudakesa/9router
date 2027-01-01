@@ -92,6 +92,7 @@ export async function createProviderNode(data) {
     ...(data.forwardAllHeaders !== undefined ? { forwardAllHeaders: data.forwardAllHeaders } : {}),
     ...(data.forceTls13Ciphers !== undefined ? { forceTls13Ciphers: data.forceTls13Ciphers } : {}),
     ...(data.tlsEmulation !== undefined ? { tlsEmulation: data.tlsEmulation } : {}),
+    ...(data.autoImpersonateUpstream !== undefined ? { autoImpersonateUpstream: data.autoImpersonateUpstream } : {}),
     createdAt: data.createdAt ?? now,
     updatedAt: now,
   };

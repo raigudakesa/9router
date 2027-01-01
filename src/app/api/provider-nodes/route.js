@@ -84,6 +84,7 @@ export async function POST(request) {
         forwardAllHeaders: limits.forwardAllHeaders,
         forceTls13Ciphers: body.forceTls13Ciphers === true,
         tlsEmulation: normalizeTlsEmulation(body.tlsEmulation),
+        autoImpersonateUpstream: body.autoImpersonateUpstream === true,
       });
       return NextResponse.json({ node }, { status: 201 });
     }
@@ -107,6 +108,7 @@ export async function POST(request) {
         maxConcurrency: limits.maxConcurrency,
         requestsPerMinute: limits.requestsPerMinute,
         forwardAllHeaders: limits.forwardAllHeaders,
+        autoImpersonateUpstream: body.autoImpersonateUpstream === true,
       });
       return NextResponse.json({ node }, { status: 201 });
     }
@@ -133,6 +135,7 @@ export async function POST(request) {
         forwardAllHeaders: limits.forwardAllHeaders,
         forceTls13Ciphers: body.forceTls13Ciphers === true,
         tlsEmulation: normalizeTlsEmulation(body.tlsEmulation),
+        autoImpersonateUpstream: body.autoImpersonateUpstream === true,
       });
       return NextResponse.json({ node }, { status: 201 });
     }

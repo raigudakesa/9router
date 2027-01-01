@@ -1,7 +1,8 @@
 import { HTTP_STATUS, RETRY_CONFIG, DEFAULT_RETRY_CONFIG, resolveRetryEntry, FETCH_CONNECT_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { shouldRefreshCredentials } from "../services/oauthCredentialManager.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
-import { resolveEmulationConfig, tlsEmulationFetch } from "../services/tlsEmulationClient.js";
+import { resolveEmulationConfig, tlsEmulationFetch, TlsEmulationUnavailableError } from "../services/tlsEmulationClient.js";
+import { detectHarnessFromHeaders, isAutoImpersonateActive, resolveAutoImpersonateEmulation, TERMINAL_ERROR_HEADER } from "../services/harnessAutoImpersonate.js";
 import { dbg } from "../utils/debugLog.js";
 import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
@@ -110,9 +111,13 @@ export class BaseExecutor {
     // (opencode, qoder) already owns the transport, so only fill the gap for
     // the generic compatible-provider path. proxyCapable lets proxyAwareFetch
     // hand the resolved proxy URL to wreq-js, which tunnels it itself.
+    const psd = credentials?.providerSpecificData;
+    const autoHarness = isAutoImpersonateActive(psd) ? detectHarnessFromHeaders(credentials?.rawHeaders) : null;
     let effectiveDirectFetch = directFetch;
     if (!effectiveDirectFetch) {
-      const emulation = resolveEmulationConfig(credentials?.providerSpecificData?.tlsEmulation);
+      const emulation = autoHarness
+        ? resolveAutoImpersonateEmulation(psd, autoHarness)
+        : resolveEmulationConfig(psd?.tlsEmulation);
       if (emulation) {
         const emulatedFetch = (url, options, proxyUrl) => tlsEmulationFetch(
           url,
@@ -148,21 +153,24 @@ export class BaseExecutor {
       const url = this.buildUrl(model, stream, urlIndex, credentials);
       const transformedBody = this.transformRequest(model, body, stream, credentials);
       const headers = this.buildHeaders(credentials, stream, url, model, transformedBody);
+      // Auto impersonate owns the header set: node header rules and global
+      // provider overrides do not apply to it.
+      const impersonating = autoHarness !== null;
       // User per-provider override wins over registry headers (blocked names filtered at the API).
       // applyHeaderOverrides replaces case-insensitively — plain Object.assign leaves both
       // `Accept` and `accept` in the set and fetch merges them into "a, b".
-      if (providerOverrides?.headers) applyHeaderOverrides(headers, providerOverrides.headers);
+      if (!impersonating && providerOverrides?.headers) applyHeaderOverrides(headers, providerOverrides.headers);
       // {remove} on a header fetch injects itself (sec-fetch-mode, default accept)
       // cannot be expressed by deleting it here — fetch re-adds it. Hand the names
       // to the transport so they are stripped from the final dispatch payload.
-      const stripHeaders = [
+      const stripHeaders = impersonating ? [] : [
         ...collectRemoveHeaders(providerOverrides?.headers),
         ...collectRemoveHeaders(credentials?.providerSpecificData?.customHeaders),
         ...collectRemoveHeaders(credentials?.providerSpecificData?.fallbackHeaders),
       ];
       // Rename rules are handed to the transport as well: a rename targeting a
       // header fetch injects itself (user-agent) only matches on the payload.
-      const renameHeadersForTransport = credentials?.providerSpecificData?.renameHeaders || [];
+      const renameHeadersForTransport = impersonating ? [] : (credentials?.providerSpecificData?.renameHeaders || []);
       // `host`, `connection` and `content-length` are written by undici's HTTP/1
       // stack with a hardcoded lowercase spelling, so a user-chosen casing (or a
       // rename rule) for one of them needs the raw Node transport instead.
@@ -208,7 +216,7 @@ export class BaseExecutor {
           // path; proxies still take priority.
           ...(effectiveDirectFetch ? { directFetch: effectiveDirectFetch } : {}),
           // Opt-in per connection: a TLS1.3-only cipher list (no legacy TLS1.2 suites).
-          ...(credentials?.providerSpecificData?.forceTls13Ciphers === true ? { _tls13Ciphers: true } : {}),
+          ...(!impersonating && credentials?.providerSpecificData?.forceTls13Ciphers === true ? { _tls13Ciphers: true } : {}),
           ...(stripHeaders.length ? { _stripHeaders: stripHeaders } : {}),
           ...(Object.keys(transportHeaders).length ? { _forceHeaders: transportHeaders } : {}),
           // Renames run again at dispatch: headers fetch injects itself
@@ -244,6 +252,17 @@ export class BaseExecutor {
         return { response, url, headers, transformedBody };
       } catch (error) {
         clearTimeout(connectTimer);
+        if (error instanceof TlsEmulationUnavailableError) {
+          return {
+            response: new Response(
+              JSON.stringify({ error: { message: `TLS impersonation is required for this node, but wreq-js is unavailable: ${error.message}`, type: "server_error", code: "tls_emulation_unavailable" } }),
+              { status: HTTP_STATUS.SERVICE_UNAVAILABLE, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", [TERMINAL_ERROR_HEADER]: "1" } }
+            ),
+            url,
+            headers,
+            transformedBody,
+          };
+        }
         const isConnectTimeout = connectCtrl.signal.aborted && mergedSignal.reason === connectCtrl.signal.reason;
         if (isConnectTimeout) error = connectCtrl.signal.reason;
         lastError = error;
