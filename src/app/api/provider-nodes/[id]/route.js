@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, updateProviderConnection, updateProviderNode } from "@/models";
 import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders, normalizeNodeLimits } from "@/lib/customHeaders.js";
 import { normalizeTlsEmulation } from "open-sse/services/tlsEmulationClient.js";
+import { normalizeHarness } from "open-sse/services/harnessTestPayload.js";
 
 // PUT /api/provider-nodes/[id] - Update provider node
 export async function PUT(request, { params }) {
@@ -90,6 +91,10 @@ export async function PUT(request, { params }) {
         updates.testPayload = body.testPayload && typeof body.testPayload === "object" && !Array.isArray(body.testPayload)
           ? body.testPayload
           : null;
+      }
+      // null turns impersonation off; absent → untouched.
+      if (body.impersonateHarness !== undefined) {
+        updates.impersonateHarness = normalizeHarness(body.impersonateHarness);
       }
     }
 

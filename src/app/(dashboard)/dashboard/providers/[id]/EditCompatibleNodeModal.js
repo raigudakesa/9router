@@ -32,6 +32,8 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   const [headerForm, setHeaderForm] = useState({ open: false, mode: "add", index: null, target: "custom" });
   const [importExportOpen, setImportExportOpen] = useState(false);
   const [testPayloadText, setTestPayloadText] = useState("");
+  const [impersonateHarness, setImpersonateHarness] = useState(false);
+  const [harness, setHarness] = useState("omp");
   const [forceTls13Ciphers, setForceTls13Ciphers] = useState(false);
   const [maxConcurrency, setMaxConcurrency] = useState("");
   const [requestsPerMinute, setRequestsPerMinute] = useState("");
@@ -73,6 +75,8 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       setFallbackHeaders(Array.isArray(node.fallbackHeaders) ? node.fallbackHeaders.map((h) => ({ ...h })) : []);
       setRenameHeaders(Array.isArray(node.renameHeaders) ? node.renameHeaders.map((h) => ({ ...h })) : []);
       setTestPayloadText(JSON.stringify(node.testPayload || DEFAULT_TEST_PAYLOAD, null, 2));
+      setImpersonateHarness(!!node.impersonateHarness);
+      setHarness(node.impersonateHarness || "omp");
       setForceTls13Ciphers(node.forceTls13Ciphers === true);
       setMaxConcurrency(node.maxConcurrency != null ? String(node.maxConcurrency) : "");
       setRequestsPerMinute(node.requestsPerMinute != null ? String(node.requestsPerMinute) : "");
@@ -199,7 +203,9 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   const { value: testPayloadValue, error: testPayloadError } = parseTestPayload();
 
   const handleSubmit = async () => {
-    if (!formData.name.trim() || !formData.prefix.trim() || !formData.baseUrl.trim() || hasInvalidHeader || testPayloadError) return;
+    // The JSON textarea is hidden while impersonating, so its parse error must
+    // not block a save the user cannot see a reason for.
+    if (!formData.name.trim() || !formData.prefix.trim() || !formData.baseUrl.trim() || hasInvalidHeader || (!impersonateHarness && testPayloadError)) return;
     setSaving(true);
     try {
       const payload = {
@@ -212,6 +218,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       }
       if (!isAnthropic) {
         payload.testPayload = testPayloadValue;
+        payload.impersonateHarness = impersonateHarness ? harness : null;
         payload.forceTls13Ciphers = forceTls13Ciphers;
       }
       // TLS emulation applies to both compatible types; forceTls13Ciphers is
@@ -262,6 +269,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
           type: isAnthropic ? "anthropic-compatible" : "openai-compatible",
           modelId: checkModelId.trim() || undefined,
           testPayload: isAnthropic ? undefined : testPayloadValue,
+          impersonateHarness: impersonateHarness ? harness : undefined,
           forceTls13Ciphers,
           tlsEmulation: buildTlsEmulationConfig(),
         }),
@@ -429,21 +437,54 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
         )}
         {!isAnthropic && (
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium">Test Payload (JSON)</label>
-            <textarea
-              className="w-full rounded border border-accent/30 bg-sidebar p-2 text-sm font-mono resize-y min-h-[160px] focus:outline-none focus:ring-1 focus:ring-primary"
-              spellCheck={false}
-              value={testPayloadText}
-              onChange={(e) => setTestPayloadText(e.target.value)}
-              placeholder='{"messages":[{"role":"user","content":"ping"}],"max_tokens":1024}'
-            />
-            {testPayloadError ? (
-              <p className="text-xs text-red-500 break-words">{testPayloadError}</p>
+            <label className="flex items-start gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={impersonateHarness}
+                onChange={(e) => setImpersonateHarness(e.target.checked)}
+                className="w-3.5 h-3.5 accent-primary cursor-pointer shrink-0 mt-0.5"
+              />
+              <span className="text-sm font-medium">Impersonate Test Payload</span>
+            </label>
+            {impersonateHarness ? (
+              <div className="flex flex-col gap-2">
+                <Select
+                  label="Harness"
+                  value={harness}
+                  onChange={(e) => setHarness(e.target.value)}
+                  options={[
+                    { value: "omp", label: "Oh My Pi (OMP)" },
+                    { value: "opencode", label: "OpenCode" },
+                    { value: "dsh", label: "DeepSeek Harness" },
+                    { value: "hermes", label: "Hermes Agent" },
+                  ]}
+                />
+                <p className="text-xs text-neutral-500">
+                  &quot;Check&quot; sends the prompt, headers and TLS handshake that harness sends
+                  when the user types &quot;Hello&quot;. The harness handshake applies only while
+                  TLS emulation is Off; a configured preset still wins. The JSON test payload is
+                  ignored while this is on.
+                </p>
+              </div>
             ) : (
-              <p className="text-xs text-neutral-500">
-                Sent as the probe body when testing this node&apos;s models. `model` and `stream`
-                are always set by the tester. Leave empty to use the built-in payload.
-              </p>
+              <>
+                <label className="text-sm font-medium">Test Payload (JSON)</label>
+                <textarea
+                  className="w-full rounded border border-accent/30 bg-sidebar p-2 text-sm font-mono resize-y min-h-[160px] focus:outline-none focus:ring-1 focus:ring-primary"
+                  spellCheck={false}
+                  value={testPayloadText}
+                  onChange={(e) => setTestPayloadText(e.target.value)}
+                  placeholder='{"messages":[{"role":"user","content":"ping"}],"max_tokens":1024}'
+                />
+                {testPayloadError ? (
+                  <p className="text-xs text-red-500 break-words">{testPayloadError}</p>
+                ) : (
+                  <p className="text-xs text-neutral-500">
+                    Sent as the probe body when testing this node&apos;s models. `model` and `stream`
+                    are always set by the tester. Leave empty to use the built-in payload.
+                  </p>
+                )}
+              </>
             )}
           </div>
         )}
@@ -547,7 +588,7 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
           </p>
         </div>
         <div className="flex gap-2">
-          <Button onClick={handleSubmit} fullWidth disabled={!formData.name.trim() || !formData.prefix.trim() || !formData.baseUrl.trim() || saving || hasInvalidHeader || !!testPayloadError}>
+          <Button onClick={handleSubmit} fullWidth disabled={!formData.name.trim() || !formData.prefix.trim() || !formData.baseUrl.trim() || saving || hasInvalidHeader || (!impersonateHarness && !!testPayloadError)}>
             {saving ? "Saving..." : "Save"}
           </Button>
           <Button onClick={onClose} variant="ghost" fullWidth>
@@ -595,6 +636,7 @@ EditCompatibleNodeModal.propTypes = {
       PropTypes.shape({ name: PropTypes.string, value: PropTypes.string })
     ),
     testPayload: PropTypes.object,
+    impersonateHarness: PropTypes.string,
     forceTls13Ciphers: PropTypes.bool,
   }),
   onSave: PropTypes.func.isRequired,

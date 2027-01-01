@@ -1,4 +1,6 @@
-import { getApiKeys, findProviderNode } from "@/lib/localDb";
+import { getApiKeys, findProviderNode, getProviderConnections } from "@/lib/localDb";
+import { normalizeHarness, buildHarnessBody, buildHarnessHeaders, generateHarnessSessionId, HARNESS_PRESETS } from "open-sse/services/harnessTestPayload.js";
+import { resolveEmulationConfig, tlsEmulationFetch } from "open-sse/services/tlsEmulationClient.js";
 import { isRestrictedKeyModelAllowed } from "@/sse/services/keyAccess.js";
 import { resolveProviderId } from "@/shared/constants/providers.js";
 import { getModelMeta } from "open-sse/config/providerModels.js";
@@ -65,6 +67,84 @@ async function getInternalHeaders(model) {
   if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
   headers["x-9r-cli-token"] = await getConsistentMachineId(CLI_TOKEN_SALT);
   return headers;
+}
+
+/**
+ * Send the probe to the node's upstream as the harness itself, then read the
+ * reply (JSON or SSE, since the harness body streams). Returns null when the
+ * node has no usable connection, so the caller falls back to the internal path.
+ */
+async function probeAsHarness({ harness, node, model }) {
+  let conn = null;
+  try {
+    const list = await getProviderConnections({ provider: node.id });
+    conn = list.find((c) => c.isActive !== false && c.apiKey) || list.find((c) => c.apiKey) || null;
+  } catch {
+    conn = null;
+  }
+  if (!conn?.apiKey) return null;
+
+  const upstreamBase = String(conn.providerSpecificData?.baseUrl || node.baseUrl || "").trim().replace(/\/$/, "");
+  if (!upstreamBase) return null;
+  // The gateway addresses models as "<prefix>/<id>"; upstream wants the bare id.
+  const slash = String(model).indexOf("/");
+  const upstreamModel = slash > 0 ? String(model).slice(slash + 1) : String(model);
+
+  const sessionId = generateHarnessSessionId(harness);
+  const headers = {
+    "Content-Type": "application/json",
+    "Authorization": `Bearer ${conn.apiKey}`,
+    ...buildHarnessHeaders(harness, sessionId),
+  };
+  const preset = HARNESS_PRESETS[harness].tlsPreset;
+  const emulation = preset ? resolveEmulationConfig({ preset }) : null;
+
+  const start = Date.now();
+  let res;
+  try {
+    const url = `${upstreamBase}/chat/completions`;
+    const init = {
+      method: "POST",
+      headers,
+      body: JSON.stringify(buildHarnessBody(harness, upstreamModel)),
+    };
+    res = emulation
+      ? await tlsEmulationFetch(url, init, { timeoutMs: 20000, emulation })
+      : await fetch(url, { ...init, signal: AbortSignal.timeout(20000) });
+  } catch (error) {
+    return { ok: false, latencyMs: Date.now() - start, error: `Network error: ${String(error?.message || error).slice(0, 200)}` };
+  }
+  const latencyMs = Date.now() - start;
+
+  const rawText = await res.text().catch(() => "");
+  const contentType = res.headers?.get?.("content-type") || "";
+
+  // A harness body streams, so a healthy upstream answers SSE. Treat any
+  // stream that produced content as a successful probe.
+  if (contentType.includes("text/event-stream")) {
+    if (!res.ok) {
+      return { ok: false, latencyMs, status: res.status, error: `HTTP ${res.status}: ${rawText.slice(0, 240)}` };
+    }
+    const hasContent = /"content"\s*:\s*"[^"]+"/.test(rawText) || /"choices"\s*:/.test(rawText);
+    return hasContent
+      ? { ok: true, latencyMs, error: null, status: res.status }
+      : { ok: false, latencyMs, status: res.status, error: "Upstream streamed no completion content for this model" };
+  }
+
+  let parsed = null;
+  try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
+  if (!res.ok) {
+    const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
+    return { ok: false, latencyMs, status: res.status, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}` };
+  }
+  if (parsed?.error) {
+    const message = parsed.error.message || parsed.error;
+    return { ok: false, latencyMs, status: res.status, error: String(message).slice(0, 240) };
+  }
+  const hasChoices = Array.isArray(parsed?.choices) && parsed.choices.length > 0;
+  return hasChoices
+    ? { ok: true, latencyMs, error: null, status: res.status }
+    : { ok: false, latencyMs, status: res.status, error: "Provider returned no completion choices for this model" };
 }
 
 export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:${process.env.PORT || UPDATER_CONFIG.appPort}`) {
@@ -218,6 +298,16 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
   } catch {
     node = null;
   }
+  // An impersonated node sends the harness's own wire to the upstream: its
+  // body, its identity headers and its TLS handshake. Going through /api/v1
+  // would only replay the gateway's own headers, which is the tell this mode
+  // exists to avoid.
+  const harness = normalizeHarness(node?.impersonateHarness);
+  if (harness) {
+    const direct = await probeAsHarness({ harness, node, model });
+    if (direct) return direct;
+  }
+
   const probeBody = {
     max_tokens: 1024,
     messages: [{ role: "user", content: "hi" }],

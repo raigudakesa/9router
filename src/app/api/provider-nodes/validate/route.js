@@ -4,6 +4,13 @@ import { assertPublicUrl } from "@/shared/utils/ssrfGuard.js";
 import { isLocalRequest } from "@/dashboardGuard";
 import { TLS_ECDH_CURVE, tls13CipherList, resolveProxyForUrl } from "open-sse/utils/proxyFetch.js";
 import { resolveEmulationConfig, tlsEmulationFetch } from "open-sse/services/tlsEmulationClient.js";
+import {
+  HARNESS_PRESETS,
+  normalizeHarness,
+  buildHarnessBody,
+  buildHarnessHeaders,
+  generateHarnessSessionId,
+} from "open-sse/services/harnessTestPayload.js";
 
 // Same ClientHello shape as the runtime direct path: the X25519 curve, and the
 // TLS1.3-only suite list when the node opts in.
@@ -106,11 +113,16 @@ const getChatErrorMessage = (status) => {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { baseUrl, apiKey, type, modelId, testPayload, forceTls13Ciphers, tlsEmulation } = body;
+    const { baseUrl, apiKey, type, modelId, testPayload, forceTls13Ciphers, tlsEmulation, impersonateHarness } = body;
+    const harness = normalizeHarness(impersonateHarness);
     const tlsOptions = TLS_REQUEST_OPTIONS(forceTls13Ciphers === true);
     // wreq-js emulation, when configured, replaces the node:https probe so the
     // "Check" button tests the same handshake the runtime will send.
-    const emulationConfig = resolveEmulationConfig(tlsEmulation);
+    // Impersonating a harness means its handshake too, unless the node already
+    // declares one.
+    const harnessTlsPreset = harness ? HARNESS_PRESETS[harness].tlsPreset : null;
+    const emulationConfig = resolveEmulationConfig(tlsEmulation)
+      || (harnessTlsPreset ? resolveEmulationConfig({ preset: harnessTlsPreset }) : null);
     const probe = emulationConfig
       ? (url, options) => tlsEmulationFetch(url, options, {
         timeoutMs: 10000,
@@ -127,12 +139,23 @@ export async function POST(request) {
     const customPayload = testPayload && typeof testPayload === "object" && !Array.isArray(testPayload)
       ? testPayload
       : null;
-    const buildProbeBody = (model) => ({
-      messages: [{ role: "user", content: "ping" }],
-      max_tokens: 1,
-      ...(customPayload || {}),
-      model,
-      stream: false,
+    // Harness impersonation replaces the probe with the exact body and header
+    // set that client sends for a first "Hello" turn, so the upstream sees the
+    // request it gates on.
+    const harnessSessionId = harness ? generateHarnessSessionId(harness) : null;
+    const buildProbeBody = (model) => (harness
+      ? buildHarnessBody(harness, model)
+      : {
+        messages: [{ role: "user", content: "ping" }],
+        max_tokens: 1,
+        ...(customPayload || {}),
+        model,
+        stream: false,
+      });
+    // Harness headers win over the preset ones: they are the point of the mode.
+    const chatHeaders = (extra) => ({
+      ...extra,
+      ...(harness ? buildHarnessHeaders(harness, harnessSessionId) : {}),
     });
 
     if (!baseUrl || !apiKey) {
@@ -232,13 +255,19 @@ export async function POST(request) {
       return NextResponse.json({ valid: false, error: getModelsErrorMessage(res.status) });
     }
 
-    // A custom payload means the user wants a chat probe, not a /models listing.
-    if (customPayload && !modelId) {
-      return NextResponse.json({ valid: false, error: "Model ID required when testing with a custom payload" });
+    // A custom payload or a harness impersonation means the user wants a chat
+    // probe, not a /models listing.
+    if ((customPayload || harness) && !modelId) {
+      return NextResponse.json({
+        valid: false,
+        error: harness
+          ? "Model ID required when impersonating a harness"
+          : "Model ID required when testing with a custom payload",
+      });
     }
 
     // Generic compatible-provider validation (default)
-    if (!customPayload) {
+    if (!customPayload && !harness) {
       const modelsUrl = `${baseUrl.replace(/\/$/, "")}/models`;
       const res = await probe(modelsUrl, {
         headers: { "Authorization": `Bearer ${apiKey}` },
@@ -256,13 +285,14 @@ export async function POST(request) {
       }
     }
 
-    // Chat probe: custom payload, or /models fallback when a model ID is given.
+    // Chat probe: custom payload, harness impersonation, or /models fallback
+    // when a model ID is given.
     const chatRes = await probe(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
-      headers: {
+      headers: chatHeaders({
         "Authorization": `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
-      },
+        "Content-Type": "application/json",
+      }),
       body: JSON.stringify(buildProbeBody(modelId))
     });
     if (chatRes.ok) {
