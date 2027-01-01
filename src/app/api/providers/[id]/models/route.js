@@ -4,11 +4,26 @@ import { isOpenAICompatibleProvider, isAnthropicCompatibleProvider } from "@/sha
 import { supportsLiveCatalog } from "@/shared/utils/selectableModels";
 import { withModelCapabilities, discoverConnectionModels } from "@/lib/modelCatalog/discovery";
 import { getProviderCatalog } from "@/lib/modelCatalog/sync";
+import { applyCompatibleNodeHeaders } from "open-sse/utils/compatibleNodeHeaders.js";
+
+// The client set for a dashboard request: the browser request itself. Only the
+// node config (forward-all/custom/fallback/rename) decides what reaches upstream.
+function requestHeaderMap(request) {
+  if (!request?.headers) return {};
+  const out = {};
+  for (const [name, value] of request.headers.entries()) out[name] = value;
+  return out;
+}
+
+function buildNodeRequestHeaders(base, connection, request) {
+  const credentials = { providerSpecificData: connection.providerSpecificData, connectionId: connection.id };
+  return applyCompatibleNodeHeaders(base, credentials, requestHeaderMap(request));
+}
 
 /**
  * GET /api/providers/[id]/models - Get models list from provider
  */
-async function listModels({ params }, forceRefresh) {
+async function listModels({ params }, forceRefresh, request) {
   try {
     const { id } = await params;
     const connection = await getProviderConnectionById(id);
@@ -29,10 +44,10 @@ async function listModels({ params }, forceRefresh) {
       const url = `${baseUrl.replace(/\/$/, "")}/models`;
       const response = await fetch(url, {
         method: "GET",
-        headers: {
+        headers: buildNodeRequestHeaders({
           "Content-Type": "application/json",
           "Authorization": `Bearer ${connection.apiKey}`,
-        },
+        }, connection, request),
       });
 
       if (!response.ok) {
@@ -68,12 +83,12 @@ async function listModels({ params }, forceRefresh) {
       const url = `${baseUrl}/models`;
       const response = await fetch(url, {
         method: "GET",
-        headers: {
+        headers: buildNodeRequestHeaders({
           "Content-Type": "application/json",
           "x-api-key": connection.apiKey,
           "anthropic-version": "2023-06-01",
           "Authorization": `Bearer ${connection.apiKey}`
-        },
+        }, connection, request),
       });
 
       if (!response.ok) {
@@ -115,9 +130,9 @@ async function listModels({ params }, forceRefresh) {
 }
 
 export function GET(request, context) {
-  return listModels(context, false);
+  return listModels(context, false, request);
 }
 
 export function POST(request, context) {
-  return listModels(context, true);
+  return listModels(context, true, request);
 }

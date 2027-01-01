@@ -164,9 +164,12 @@ function resolveRawValue(raw, lowerReq) {
 //   is absent/empty/unresolvable ({remove} or a {forward:...} miss), and added
 //   outright when the primary list has no row of that name. Both accept the same
 //   tags ({forward:Name}, dynamic tags, {header:Name}).
+//   forwardedNames (Set) — lowercase names Forward All Headers took from the
+//   client. Those names keep the forwarded value: a fallback row is skipped, and
+//   an unresolvable primary row is skipped (an explicit {remove} still removes).
 // `resolveValue(name, rawValue, defaultResolve)` is the persistence hook; it is
 // only consulted for the effective (primary or fallback) raw value.
-export function resolveCustomHeaders(customHeaders, { resolveValue, requestHeaders, fallbackHeaders } = {}) {
+export function resolveCustomHeaders(customHeaders, { resolveValue, requestHeaders, fallbackHeaders, forwardedNames } = {}) {
   if (!Array.isArray(customHeaders) && !Array.isArray(fallbackHeaders)) return {};
   const lowerReq = lowerHeaderMap(requestHeaders);
 
@@ -204,6 +207,12 @@ export function resolveCustomHeaders(customHeaders, { resolveValue, requestHeade
       continue;
     }
     let finalValue = resolveRow(name, value);
+    if (finalValue === REMOVE_HEADER && forwardedNames?.has(key)) {
+      // The client forwarded this header: an unresolvable Request Header row
+      // keeps the client value and its fallback must not replace it.
+      lowerMap[key] = "";
+      continue;
+    }
     // Primary unavailable → its fallback (same name) takes over.
     const fb = fallback.get(key);
     if (finalValue === REMOVE_HEADER && fb && fb.value.trim() && fb.value.trim() !== "{remove}") {
@@ -213,9 +222,10 @@ export function resolveCustomHeaders(customHeaders, { resolveValue, requestHeade
     lowerMap[key] = finalValue === REMOVE_HEADER ? "" : finalValue;
   }
 
-  // Fallback-only names (no primary row) are always sent.
+  // Fallback-only names (no primary row) are sent unless the client forwarded
+  // that header.
   for (const [key, { name, value }] of fallback) {
-    if (primary.has(key)) continue;
+    if (primary.has(key) || forwardedNames?.has(key)) continue;
     const finalValue = value.trim() === "{remove}" ? REMOVE_HEADER : resolveRow(name, value);
     pass1.push({ name, value: finalValue });
     lowerMap[key] = finalValue === REMOVE_HEADER ? "" : finalValue;
@@ -229,6 +239,35 @@ export function resolveCustomHeaders(customHeaders, { resolveValue, requestHeade
   return out;
 }
 
+// Headers never forwarded from the incoming client request: hop-by-hop names,
+// the client's own auth/cookie, and accept-encoding (the body must decode).
+const FORWARD_DROP = new Set([
+  "host", "connection", "content-length", "transfer-encoding", "upgrade",
+  "te", "keep-alive", "proxy-connection", "proxy-authenticate",
+  "proxy-authorization", "accept-encoding",
+  "authorization", "x-api-key", "x-goog-api-key", "cookie",
+]);
+
+// Forward All Header mode: replace the outgoing header set with the request
+// headers the client sent 9router, minus transport/auth/encoding names. Blank
+// values and the runtime's synthetic User-Agent (node, undici/x) are not client
+// headers, so neither is forwarded.
+export function applyForwardAllHeaders(headers, requestHeaders) {
+  if (!requestHeaders || typeof requestHeaders !== "object") return headers;
+  const out = {};
+  for (const [name, value] of Object.entries(requestHeaders)) {
+    if (typeof name !== "string" || !name.trim()) continue;
+    const lower = name.toLowerCase();
+    if (FORWARD_DROP.has(lower) || lower.startsWith("proxy-")) continue;
+    if (value === undefined || value === null) continue;
+    const str = String(value);
+    if (str.trim() === "") continue;
+    if (lower === "user-agent" && SYNTHETIC_UA_RE.test(str.trim())) continue;
+    out[name] = str;
+  }
+  return out;
+}
+
 // Apply a name→value override map (dashboard "Custom Headers" card / provider
 // settings) onto a built header set. Case-insensitive replace: a plain
 // Object.assign leaves `Accept` and `accept` side by side, and fetch merges
@@ -238,7 +277,7 @@ export function applyHeaderOverrides(headers, overrides) {
   for (const [name, rawValue] of Object.entries(overrides)) {
     const existing = Object.keys(headers).find((k) => k.toLowerCase() === name.toLowerCase());
     if (existing) delete headers[existing];
-    if (typeof rawValue === "string" && rawValue.trim() === "{remove}") continue;
+    if (rawValue === REMOVE_HEADER || (typeof rawValue === "string" && rawValue.trim() === "{remove}")) continue;
     headers[name] = rawValue;
   }
   return headers;

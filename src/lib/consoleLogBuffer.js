@@ -46,6 +46,14 @@ function toLogLine(args) {
   return args.map(formatArg).join(" ");
 }
 
+function buildHeaderLines(tag, headers, endpoint) {
+  return [
+    `[${tag}] ${endpoint}`,
+    ...Object.entries(headers).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`),
+    "",
+  ];
+}
+
 // Strip ANSI escape codes so terminal colors don't bleed into UI
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
@@ -71,6 +79,25 @@ function appendLine(line, level) {
     state.logs = state.logs.slice(-maxLines);
   }
   state.pendingLines.push(entry);
+  if (state.pendingLines.length >= MAX_BATCH_LINES) {
+    if (state.flushTimer) {
+      clearTimeout(state.flushTimer);
+      state.flushTimer = null;
+    }
+    flushPendingLines();
+  } else {
+    scheduleFlush();
+  }
+}
+
+function appendLines(lines) {
+  const entries = lines.map((line) => ({ line, level: "log" }));
+  state.logs.push(...entries);
+  const maxLines = CONSOLE_LOG_CONFIG.maxLines;
+  if (state.logs.length > maxLines) {
+    state.logs = state.logs.slice(-maxLines);
+  }
+  state.pendingLines.push(...entries);
   if (state.pendingLines.length >= MAX_BATCH_LINES) {
     if (state.flushTimer) {
       clearTimeout(state.flushTimer);
@@ -119,50 +146,12 @@ export function setConsoleLogSettings(settings) {
 
 export function emitRequestHeaders(headers, endpoint, body) {
   if (!state.settings.showRequestHeaders) return;
-  const headerLines = Object.entries(headers).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
-  const lines = [
-    `[REQUEST HEADERS] ${endpoint}`,
-    ...headerLines,
-    ''
-  ];
-  state.logs.push(...lines);
-  if (state.logs.length > CONSOLE_LOG_CONFIG.maxLines) {
-    state.logs = state.logs.slice(-CONSOLE_LOG_CONFIG.maxLines);
-  }
-  state.pendingLines.push(...lines);
-  if (state.pendingLines.length >= MAX_BATCH_LINES) {
-    if (state.flushTimer) {
-      clearTimeout(state.flushTimer);
-      state.flushTimer = null;
-    }
-    flushPendingLines();
-  } else {
-    scheduleFlush();
-  }
+  appendLines(buildHeaderLines("REQUEST HEADERS", headers, endpoint));
 }
 
 export function emitReceivedHeaders(headers, endpoint) {
   if (!state.settings.showReceivedHeaders) return;
-  const headerLines = Object.entries(headers).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
-  const lines = [
-    `[RECEIVED HEADERS] ${endpoint}`,
-    ...headerLines,
-    ''
-  ];
-  state.logs.push(...lines);
-  if (state.logs.length > CONSOLE_LOG_CONFIG.maxLines) {
-    state.logs = state.logs.slice(-CONSOLE_LOG_CONFIG.maxLines);
-  }
-  state.pendingLines.push(...lines);
-  if (state.pendingLines.length >= MAX_BATCH_LINES) {
-    if (state.flushTimer) {
-      clearTimeout(state.flushTimer);
-      state.flushTimer = null;
-    }
-    flushPendingLines();
-  } else {
-    scheduleFlush();
-  }
+  appendLines(buildHeaderLines("RECEIVED HEADERS", headers, endpoint));
 }
 
 // Seed the in-memory settings from the DB at server boot. Only the /api/settings

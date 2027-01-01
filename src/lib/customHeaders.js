@@ -1,4 +1,29 @@
 const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const MAX_CONCURRENCY = 1000;
+const MAX_RPM = 100000;
+
+function normalizeLimitValue(value, { min, max, label }) {
+  if (value === null || value === undefined || value === "") return { value: null, error: null };
+  const num = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof num !== "number" || !Number.isInteger(num) || num < min || num > max) {
+    return { value: null, error: `${label} must be an integer between ${min} and ${max}` };
+  }
+  return { value: num, error: null };
+}
+
+// Per-connection limits stored on the node: null means Auto (no limit).
+export function normalizeNodeLimits(input = {}) {
+  const concurrency = normalizeLimitValue(input.maxConcurrency, { min: 1, max: MAX_CONCURRENCY, label: "Max concurrency" });
+  if (concurrency.error) return { error: concurrency.error };
+  const rpm = normalizeLimitValue(input.requestsPerMinute, { min: 1, max: MAX_RPM, label: "Requests per minute" });
+  if (rpm.error) return { error: rpm.error };
+  return {
+    maxConcurrency: concurrency.value,
+    requestsPerMinute: rpm.value,
+    forwardAllHeaders: input.forwardAllHeaders === true,
+    error: null,
+  };
+}
 
 function normalizeTtl(ttl) {
   if (ttl === null || ttl === undefined) return null;

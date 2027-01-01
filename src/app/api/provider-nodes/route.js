@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createProviderNode, getProviderNodes } from "@/models";
-import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders } from "@/lib/customHeaders.js";
+import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders, normalizeNodeLimits } from "@/lib/customHeaders.js";
 import { normalizeTlsEmulation } from "open-sse/services/tlsEmulationClient.js";
 import { OPENAI_COMPATIBLE_PREFIX, ANTHROPIC_COMPATIBLE_PREFIX, CUSTOM_EMBEDDING_PREFIX } from "@/shared/constants/providers";
 import { generateId } from "@/shared/utils";
@@ -56,6 +56,10 @@ export async function POST(request) {
     if (renameError) {
       return NextResponse.json({ error: renameError }, { status: 400 });
     }
+    const limits = normalizeNodeLimits(body);
+    if (limits.error) {
+      return NextResponse.json({ error: limits.error }, { status: 400 });
+    }
 
     // Determine type
     const nodeType = type || "openai-compatible";
@@ -75,6 +79,9 @@ export async function POST(request) {
         customHeaders,
         fallbackHeaders,
         renameHeaders,
+        maxConcurrency: limits.maxConcurrency,
+        requestsPerMinute: limits.requestsPerMinute,
+        forwardAllHeaders: limits.forwardAllHeaders,
         forceTls13Ciphers: body.forceTls13Ciphers === true,
         tlsEmulation: normalizeTlsEmulation(body.tlsEmulation),
       });
@@ -97,6 +104,9 @@ export async function POST(request) {
         customHeaders,
         fallbackHeaders,
         renameHeaders,
+        maxConcurrency: limits.maxConcurrency,
+        requestsPerMinute: limits.requestsPerMinute,
+        forwardAllHeaders: limits.forwardAllHeaders,
       });
       return NextResponse.json({ node }, { status: 201 });
     }
@@ -118,6 +128,9 @@ export async function POST(request) {
         customHeaders,
         fallbackHeaders,
         renameHeaders,
+        maxConcurrency: limits.maxConcurrency,
+        requestsPerMinute: limits.requestsPerMinute,
+        forwardAllHeaders: limits.forwardAllHeaders,
         forceTls13Ciphers: body.forceTls13Ciphers === true,
         tlsEmulation: normalizeTlsEmulation(body.tlsEmulation),
       });

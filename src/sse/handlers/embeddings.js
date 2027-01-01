@@ -14,6 +14,8 @@ import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { saveRequestUsage } from "@/lib/usageDb.js";
+import { acquireWithRetry, connectionLimitResponse } from "../services/connectionLimiter.js";
+import { releaseOnResponseComplete } from "open-sse/services/rateLimiter.js";
 
 function exactEmbeddingUsage(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || raw.estimated === true) return null;
@@ -98,12 +100,17 @@ export async function handleEmbeddings(request) {
   const excludeConnectionIds = new Set();
   let lastError = null;
   let lastStatus = null;
+  let lastLimit = null;
 
   while (true) {
     const credentials = await getProviderCredentials(provider, excludeConnectionIds, model);
 
     // All accounts unavailable
     if (!credentials || credentials.allRateLimited) {
+      if (lastLimit) {
+        log.warn("EMBEDDINGS", `[${provider}/${model}] ${lastLimit.reason} limit reached on every key`);
+        return connectionLimitResponse(provider, lastLimit);
+      }
       if (credentials?.allRateLimited) {
         const errorMsg = lastError || credentials.lastError || "Unavailable";
         const status = lastStatus || Number(credentials.lastErrorCode) || HTTP_STATUS.SERVICE_UNAVAILABLE;
@@ -118,9 +125,20 @@ export async function handleEmbeddings(request) {
       return errorResponse(lastStatus || HTTP_STATUS.SERVICE_UNAVAILABLE, lastError || "All accounts unavailable");
     }
 
+    const slot = await acquireWithRetry(credentials, request?.signal);
+    if (!slot.ok) {
+      if (slot.aborted) return errorResponse(499, "Request aborted");
+      log.warn("EMBEDDINGS", `[${provider}/${model}] ${slot.reason} limit reached → next key`);
+      lastLimit = slot;
+      excludeConnectionIds.add(credentials.connectionId);
+      continue;
+    }
+
     log.info("AUTH", `\x1b[32mUsing ${provider} account: ${credentials.connectionName}\x1b[0m`);
 
+    try {
     const refreshedCredentials = await checkAndRefreshToken(provider, credentials);
+    refreshedCredentials.rawHeaders = Object.fromEntries(request.headers.entries());
 
     const result = await handleEmbeddingsCore({
       body: { ...body, model: `${provider}/${model}` },
@@ -152,19 +170,25 @@ export async function handleEmbeddings(request) {
           status: "success",
         }).catch(() => {});
       }
-      return result.response;
+      return releaseOnResponseComplete(result.response, slot.release);
     }
 
     const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model);
 
     if (shouldFallback) {
       log.warn("AUTH", `Account ${credentials.connectionName} unavailable (${result.status}), trying fallback`);
+      slot.release();
       excludeConnectionIds.add(credentials.connectionId);
       lastError = result.error;
       lastStatus = result.status;
       continue;
     }
 
+    slot.release();
     return result.response;
+    } catch (error) {
+      slot.release();
+      throw error;
+    }
   }
 }

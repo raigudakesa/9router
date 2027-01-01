@@ -153,6 +153,9 @@ export async function POST(request) {
         ...(node.customHeaders !== undefined ? { customHeaders: node.customHeaders } : {}),
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
         ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
+        ...(node.maxConcurrency != null ? { maxConcurrency: node.maxConcurrency } : {}),
+        ...(node.requestsPerMinute != null ? { requestsPerMinute: node.requestsPerMinute } : {}),
+        ...(node.forwardAllHeaders === true ? { forwardAllHeaders: true } : {}),
         ...(node.forceTls13Ciphers === true ? { forceTls13Ciphers: true } : {}),
         ...(node.tlsEmulation ? { tlsEmulation: node.tlsEmulation } : {}),
       };
@@ -168,6 +171,9 @@ export async function POST(request) {
         ...(node.customHeaders !== undefined ? { customHeaders: node.customHeaders } : {}),
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
         ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
+        ...(node.maxConcurrency != null ? { maxConcurrency: node.maxConcurrency } : {}),
+        ...(node.requestsPerMinute != null ? { requestsPerMinute: node.requestsPerMinute } : {}),
+        ...(node.forwardAllHeaders === true ? { forwardAllHeaders: true } : {}),
         ...(node.tlsEmulation ? { tlsEmulation: node.tlsEmulation } : {}),
       };
     } else if (isCustomEmbeddingProvider(provider)) {
@@ -182,6 +188,9 @@ export async function POST(request) {
         ...(node.customHeaders !== undefined ? { customHeaders: node.customHeaders } : {}),
         ...(node.fallbackHeaders !== undefined ? { fallbackHeaders: node.fallbackHeaders } : {}),
         ...(node.renameHeaders !== undefined ? { renameHeaders: node.renameHeaders } : {}),
+        ...(node.maxConcurrency != null ? { maxConcurrency: node.maxConcurrency } : {}),
+        ...(node.requestsPerMinute != null ? { requestsPerMinute: node.requestsPerMinute } : {}),
+        ...(node.forwardAllHeaders === true ? { forwardAllHeaders: true } : {}),
       };
     }
 

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, updateProviderConnection, updateProviderNode } from "@/models";
-import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders } from "@/lib/customHeaders.js";
+import { normalizeCustomHeaders, normalizeFallbackHeaders, normalizeRenameHeaders, normalizeNodeLimits } from "@/lib/customHeaders.js";
 import { normalizeTlsEmulation } from "open-sse/services/tlsEmulationClient.js";
 
 // PUT /api/provider-nodes/[id] - Update provider node
@@ -44,6 +44,10 @@ export async function PUT(request, { params }) {
     if (renameError) {
       return NextResponse.json({ error: renameError }, { status: 400 });
     }
+    const limits = normalizeNodeLimits(body);
+    if (limits.error) {
+      return NextResponse.json({ error: limits.error }, { status: 400 });
+    }
 
     let sanitizedBaseUrl = baseUrl.trim();
     
@@ -72,6 +76,9 @@ export async function PUT(request, { params }) {
       customHeaders,
       fallbackHeaders,
       renameHeaders,
+      maxConcurrency: limits.maxConcurrency,
+      requestsPerMinute: limits.requestsPerMinute,
+      forwardAllHeaders: limits.forwardAllHeaders,
       forceTls13Ciphers,
       tlsEmulation,
     };
@@ -100,6 +107,9 @@ export async function PUT(request, { params }) {
           customHeaders,
           fallbackHeaders,
           renameHeaders,
+          maxConcurrency: limits.maxConcurrency,
+          requestsPerMinute: limits.requestsPerMinute,
+          forwardAllHeaders: limits.forwardAllHeaders,
           forceTls13Ciphers,
           tlsEmulation,
         }

@@ -38,6 +38,8 @@ import { getKeyAccessContext, enforceKeyAccess, filterAdapterModels } from "../s
 import { resolveSmartChoice } from "../services/systemoneRouter.js";
 import { detectClientTool } from "open-sse/utils/clientDetector.js";
 import { CLAUDE_COMPACT_HEADER, CLAUDE_COMPACT_TRIGGERS, isValidClaudeCompactModel } from "@/shared/constants/cliTools.js";
+import { acquireWithRetry, connectionLimitResponse } from "../services/connectionLimiter.js";
+import { releaseOnResponseComplete } from "open-sse/services/rateLimiter.js";
 
 function getClaudeCompactModel({ headers, endpoint }, body) {
   const model = headers?.[CLAUDE_COMPACT_HEADER];
@@ -335,12 +337,17 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
   let lastError = null;
   let lastStatus = null;
   let lastHeaders = null;
+  let lastLimit = null;
 
   while (true) {
     const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, { requestedModel: requestedModel || model });
 
     // All accounts unavailable
     if (!credentials || credentials.allRateLimited) {
+      if (lastLimit) {
+        log.warn("CHAT", `[${provider}/${model}] ${lastLimit.reason} limit reached on every key`);
+        return connectionLimitResponse(provider, lastLimit);
+      }
       if (credentials?.allRateLimited) {
         const errorMsg = lastError || credentials.lastError || "Unavailable";
         const status = HTTP_STATUS.SERVICE_UNAVAILABLE;
@@ -355,6 +362,18 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
       return errorResponse(lastStatus || HTTP_STATUS.SERVICE_UNAVAILABLE, lastError || "All accounts unavailable", lastHeaders);
     }
 
+    // Per-connection limits (concurrency / RPM): skip a full key, retry a few
+    // times before treating it as exhausted.
+    const slot = await acquireWithRetry(credentials, request?.signal);
+    if (!slot.ok) {
+      if (slot.aborted) return errorResponse(499, "Request aborted");
+      log.warn("CHAT", `[${provider}/${model}] ${credentials.connectionName || credentials.connectionId} ${slot.reason} limit reached → next key`);
+      lastLimit = slot;
+      excludeConnectionIds.add(credentials.connectionId);
+      continue;
+    }
+
+    try {
     // Account selection shown in the unified "▶" line (acc:...)
     const refreshedCredentials = await checkAndRefreshToken(provider, credentials);
 
@@ -427,7 +446,7 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
       }
     });
 
-    if (result.success) return result.response;
+    if (result.success) return releaseOnResponseComplete(result.response, slot.release);
 
     // A request-scoped Claude failure (model-level 429, entitlement refusal,
     // transport error) belongs to this request. Rotating accounts or cooling
@@ -435,7 +454,7 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
     const claudeError = provider === "claude"
       ? classifyClaudeError(result.status, result.error, result.response?.headers)
       : null;
-    if (claudeError?.requestScoped) return result.response;
+    if (claudeError?.requestScoped) { slot.release(); return result.response; }
 
     // Antigravity 409/429: refresh live quota to get exact resetAt before locking
     let quotaResetMs = null;
@@ -456,6 +475,7 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
 
     if (shouldFallback) {
       log.warn("FALLBACK", `⇄ ACC:${credentials.connectionName} UNAVAILABLE (${result.status}) → NEXT ACCOUNT`);
+      slot.release();
       excludeConnectionIds.add(credentials.connectionId);
       lastError = result.error;
       lastStatus = result.status;
@@ -463,6 +483,11 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
       continue;
     }
 
+    slot.release();
     return result.response;
+    } catch (error) {
+      slot.release();
+      throw error;
+    }
   }
 }

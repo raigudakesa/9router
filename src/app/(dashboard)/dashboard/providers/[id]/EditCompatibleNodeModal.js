@@ -33,6 +33,9 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
   const [importExportOpen, setImportExportOpen] = useState(false);
   const [testPayloadText, setTestPayloadText] = useState("");
   const [forceTls13Ciphers, setForceTls13Ciphers] = useState(false);
+  const [maxConcurrency, setMaxConcurrency] = useState("");
+  const [requestsPerMinute, setRequestsPerMinute] = useState("");
+  const [forwardAllHeaders, setForwardAllHeaders] = useState(false);
   const [tlsPreset, setTlsPreset] = useState("off");
   const [tlsCustom, setTlsCustom] = useState({ browser: "", os: "", cipherList: "" });
   const [tlsIncludeBrowserHeaders, setTlsIncludeBrowserHeaders] = useState(false);
@@ -71,6 +74,9 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       setRenameHeaders(Array.isArray(node.renameHeaders) ? node.renameHeaders.map((h) => ({ ...h })) : []);
       setTestPayloadText(JSON.stringify(node.testPayload || DEFAULT_TEST_PAYLOAD, null, 2));
       setForceTls13Ciphers(node.forceTls13Ciphers === true);
+      setMaxConcurrency(node.maxConcurrency != null ? String(node.maxConcurrency) : "");
+      setRequestsPerMinute(node.requestsPerMinute != null ? String(node.requestsPerMinute) : "");
+      setForwardAllHeaders(node.forwardAllHeaders === true);
       hydrateTlsEmulation(node.tlsEmulation);
     }
   }, [node, isAnthropic]);
@@ -211,6 +217,9 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
       // TLS emulation applies to both compatible types; forceTls13Ciphers is
       // the openai-compatible-only fallback knob.
       payload.tlsEmulation = buildTlsEmulationConfig();
+      payload.maxConcurrency = maxConcurrency.trim() === "" ? null : Number(maxConcurrency);
+      payload.requestsPerMinute = requestsPerMinute.trim() === "" ? null : Number(requestsPerMinute);
+      payload.forwardAllHeaders = forwardAllHeaders;
       payload.customHeaders = normalizeRows(customHeaders);
       payload.fallbackHeaders = normalizeRows(fallbackHeaders).map(({ name, value }) => ({ name, value }));
       payload.renameHeaders = renameHeaders
@@ -300,6 +309,49 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
           placeholder={isAnthropic ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1"}
           hint={`Use the base URL (ending in /v1) for your ${isAnthropic ? "Anthropic" : "OpenAI"}-compatible API.`}
         />
+        <div className="flex gap-2">
+          <Input
+            label="Max Concurrency"
+            type="number"
+            min={1}
+            max={1000}
+            step={1}
+            value={maxConcurrency}
+            onChange={(e) => setMaxConcurrency(e.target.value)}
+            placeholder="Auto"
+            className="flex-1"
+            hint="Auto = no limit. Applies per API key of this provider."
+          />
+          <Input
+            label="Requests per Minute"
+            type="number"
+            min={1}
+            max={100000}
+            step={1}
+            value={requestsPerMinute}
+            onChange={(e) => setRequestsPerMinute(e.target.value)}
+            placeholder="Auto"
+            className="flex-1"
+            hint="Auto = no limit. Sliding 60 second window."
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="flex items-start gap-1.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={forwardAllHeaders}
+              onChange={(e) => setForwardAllHeaders(e.target.checked)}
+              className="w-3.5 h-3.5 accent-primary cursor-pointer shrink-0 mt-0.5"
+            />
+            <span className="text-sm font-medium">Forward All Headers</span>
+          </label>
+          <p className="text-xs text-neutral-500">
+            Replace the whole outgoing header set with the headers 9router received. Auth,
+            cookie and hop-by-hop headers are dropped; Request Headers still override, and
+            Fallback Headers only fill headers the client did not send. Also applies when
+            fetching the model list.
+          </p>
+        </div>
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <label className="text-sm font-medium">Request Headers</label>
@@ -323,8 +375,9 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
           {renderHeaderTable("fallback", fallbackHeaders, "No fallback headers", false)}
           <p className="text-xs text-neutral-500">
             Default values: sent when the matching Request Header is unset, empty, or its{' '}
-            <code>{"{forward:Name}"}</code> source header is absent. Entries with no matching
-            Request Header are always sent. Same tags work here, including <code>{"{forward:Name}"}</code>.
+            <code>{"{forward:Name}"}</code> source header is absent. With Forward All Headers
+            on, a name the client sent is forwarded as-is and its fallback entry is skipped.
+            Same tags work here, including <code>{"{forward:Name}"}</code>.
           </p>
         </div>
         <div className="flex flex-col gap-2">

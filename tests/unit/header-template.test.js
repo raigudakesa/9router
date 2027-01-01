@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveCustomHeaders, resolveTemplateValue, generateOpencodeSessionId, REMOVE_HEADER } from "open-sse/utils/headerTemplate.js";
+import { resolveCustomHeaders, resolveTemplateValue, generateOpencodeSessionId, REMOVE_HEADER, applyForwardAllHeaders } from "open-sse/utils/headerTemplate.js";
 
 // Deterministic RNG: always returns 0 → picks first char of any pool.
 const zero = () => 0;
@@ -386,5 +386,77 @@ describe("{forward:User-Agent} — runtime-default UA is not a client identity",
       { requestHeaders: { "x-node": "node" } }
     );
     expect(out["X-S"]).toBe("node");
+  });
+});
+
+describe("applyForwardAllHeaders — blank values and runtime User-Agent", () => {
+  it("drops blank values and the runtime's synthetic User-Agent", () => {
+    const out = applyForwardAllHeaders({}, {
+      "x-empty": "   ",
+      "x-real": "v",
+      "user-agent": "undici/6.19.2",
+      "x-other": "node",
+    });
+    expect(out).toEqual({ "x-real": "v", "x-other": "node" });
+  });
+
+  it("keeps a real client User-Agent", () => {
+    const out = applyForwardAllHeaders({}, { "user-agent": "Claude-Code/2.1.0" });
+    expect(out).toEqual({ "user-agent": "Claude-Code/2.1.0" });
+  });
+});
+
+describe("forwardedNames — forwarded client headers win over fallbacks", () => {
+  const forwardedNames = new Set(["user-agent", "x-foo"]);
+
+  it("skips a fallback-only row whose name the client forwarded", () => {
+    const out = resolveCustomHeaders(undefined, {
+      fallbackHeaders: [{ name: "User-Agent", value: "omp/19.4.1" }],
+      forwardedNames,
+    });
+    expect(out).toEqual({});
+  });
+
+  it("still sends a fallback row the client did not send", () => {
+    const out = resolveCustomHeaders(undefined, {
+      fallbackHeaders: [
+        { name: "User-Agent", value: "omp/19.4.1" },
+        { name: "x-session-id", value: "generated" },
+      ],
+      forwardedNames,
+    });
+    expect(out).toEqual({ "x-session-id": "generated" });
+  });
+
+  it("skips an unresolvable primary row and its fallback when the client forwarded the name", () => {
+    const out = resolveCustomHeaders(
+      [{ name: "X-Foo", value: "{forward:x-missing}" }],
+      { fallbackHeaders: [{ name: "X-Foo", value: "fallback" }], forwardedNames }
+    );
+    expect(out).toEqual({});
+  });
+
+  it("an explicit primary {remove} still removes a forwarded name", () => {
+    const out = resolveCustomHeaders(
+      [{ name: "x-foo", value: "{remove}" }],
+      { forwardedNames }
+    );
+    expect(out).toEqual({ "x-foo": REMOVE_HEADER });
+  });
+
+  it("a fallback {remove} does not remove a forwarded name", () => {
+    const out = resolveCustomHeaders(undefined, {
+      fallbackHeaders: [{ name: "X-Foo", value: "{remove}" }],
+      forwardedNames,
+    });
+    expect(out).toEqual({});
+  });
+
+  it("a resolvable primary row still overrides a forwarded name", () => {
+    const out = resolveCustomHeaders(
+      [{ name: "x-foo", value: "fixed" }],
+      { forwardedNames }
+    );
+    expect(out).toEqual({ "x-foo": "fixed" });
   });
 });
