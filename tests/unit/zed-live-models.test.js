@@ -65,9 +65,19 @@ stub.catalog = {
   default_model: "claude-opus-4-live",
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   stub.mode = "ok";
   stub.calls.length = 0;
+  await deleteProviderConnectionsByProvider("zed");
+  const pool = globalThis.__routerCatalogPool;
+  if (pool) {
+    pool.pending?.clear();
+    pool.retryAfter.clear();
+    pool.lastFailed.clear();
+    pool.syncedAt.clear();
+    pool.queue.length = 0;
+    pool.running = 0;
+  }
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -77,12 +87,14 @@ afterEach(() => {
 const originalDataDir = process.env.DATA_DIR;
 let GET;
 let createProviderConnection;
+let deleteProviderConnectionsByProvider;
 
 beforeAll(async () => {
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "9router-zed-live-"));
   vi.resetModules();
   ({ GET } = await import("@/app/api/providers/[id]/models/route.js"));
   ({ createProviderConnection } = await import("@/models/index.js"));
+  ({ deleteProviderConnectionsByProvider } = await import("@/lib/db/repos/connectionsRepo.js"));
 });
 
 afterAll(() => {

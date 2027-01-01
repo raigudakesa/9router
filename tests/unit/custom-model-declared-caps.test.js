@@ -72,11 +72,13 @@ describe("declared caps of a custom model", () => {
   });
 
   it("only ever turns a capability on", async () => {
-    // Unticked boxes are saved too; they must not undo what the tables know.
+    // Unticked boxes are saved too; they never turn a capability off. Custom
+    // nodes also get no vision flag from the built-in tables, so gpt-4o stays
+    // text-only here until the user ticks vision.
     await declare([saved(NODE, MODEL, { vision: false, reasoning: false }), saved(NODE, "gpt-4o", { vision: false })]);
     expect(getDeclaredCaps(NODE, MODEL)).toBeNull();
     expect(getCapabilitiesForModel(NODE, MODEL)).toMatchObject({ vision: false, reasoning: true });
-    expect(getCapabilitiesForModel(NODE, "gpt-4o").vision).toBe(true);
+    expect(getCapabilitiesForModel(NODE, "gpt-4o").vision).toBe(false);
   });
 
   it("scopes the declaration to its own provider and model", async () => {

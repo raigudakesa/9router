@@ -12,7 +12,7 @@ vi.mock("@/lib/disabledModelsDb", () => ({
   getDisabledModels: vi.fn(async () => ({})),
 }));
 
-const { buildModelsList } = await import("../../src/app/api/v1/models/route.js");
+const { buildModelsList, resetOpencodeModelsCache } = await import("../../src/app/api/v1/models/route.js");
 
 describe("/v1/models systemone kind", () => {
   it("hides decision-only models from the LLM list", async () => {
@@ -34,6 +34,7 @@ describe("/v1/models systemone kind", () => {
   });
 
   it("keeps the static systemone kind when the live catalog omits type", async () => {
+    resetOpencodeModelsCache();
     db.getProviderConnections.mockResolvedValue([{
       id: 1,
       provider: "opencode",

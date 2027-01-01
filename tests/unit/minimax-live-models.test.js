@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ connection: null }));
+const db = vi.hoisted(() => ({ connection: null, savedCatalogs: new Map() }));
 vi.mock("@/lib/localDb", () => ({
   getProviderConnections: async () => [db.connection],
   getCombos: async () => [],
@@ -9,6 +9,19 @@ vi.mock("@/lib/localDb", () => ({
 }));
 vi.mock("@/lib/disabledModelsDb", () => ({ getDisabledModels: async () => ({}) }));
 vi.mock("@/models", () => ({ getProviderConnectionById: async () => db.connection }));
+vi.mock("@/lib/db/repos/connectionsRepo.js", () => ({
+  getProviderConnections: async (filter = {}) => (
+    db.connection && (!filter.provider || db.connection.provider === filter.provider) ? [db.connection] : []
+  ),
+  listCatalogProviders: async () => [],
+  readProviderCatalogs: async (providers) => new Map(
+    [...db.savedCatalogs].filter(([key]) => providers.has(key))
+  ),
+  saveProviderCatalog: async (conn, entry) => {
+    db.savedCatalogs.set(entry.provider, entry);
+    return true;
+  },
+}));
 
 import { resolveMiniMaxModels } from "../../open-sse/services/minimaxModels.js";
 import { buildModelsList } from "@/app/api/v1/models/route.js";
@@ -16,7 +29,20 @@ import { GET as getDashboardModels } from "@/app/api/providers/[id]/models/route
 
 const OPENAI = "https://api.minimax.io/v1/models";
 const ANTHROPIC = "https://api.minimax.io/anthropic/v1/models";
-const connection = (id) => ({ id, provider: "minimax", apiKey: `fixture-${id}`, isActive: true });
+ const connection = (id) => ({ id, provider: "minimax", apiKey: `fixture-${id}`, isActive: true });
+
+beforeEach(() => {
+  db.savedCatalogs.clear();
+  const pool = globalThis.__routerCatalogPool;
+  if (pool) {
+    pool.pending?.clear();
+    pool.retryAfter.clear();
+    pool.lastFailed.clear();
+    pool.syncedAt.clear();
+    pool.queue.length = 0;
+    pool.running = 0;
+  }
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

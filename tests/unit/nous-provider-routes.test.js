@@ -12,7 +12,19 @@ const mocks = vi.hoisted(() => ({
   updateProviderConnection: vi.fn(),
   resolveConnectionProxyConfig: vi.fn(),
   testProxyUrl: vi.fn(),
+  savedCatalogs: new Map(),
 }));
+
+function resetCatalogPool() {
+  const pool = globalThis.__routerCatalogPool;
+  if (!pool) return;
+  pool.pending?.clear();
+  pool.retryAfter.clear();
+  pool.lastFailed.clear();
+  pool.syncedAt.clear();
+  pool.queue.length = 0;
+  pool.running = 0;
+}
 
 vi.mock("next/server", () => ({
   NextResponse: {
@@ -33,6 +45,21 @@ vi.mock("@/models", () => ({
 vi.mock("@/lib/localDb", () => ({
   getProviderConnectionById: mocks.getProviderConnectionById,
   updateProviderConnection: mocks.updateProviderConnection,
+}));
+
+vi.mock("@/lib/db/repos/connectionsRepo.js", () => ({
+  getProviderConnections: async (filter = {}) => {
+    const conn = await mocks.getProviderConnectionByIdFromModels();
+    return conn && (!filter.provider || conn.provider === filter.provider) ? [conn] : [];
+  },
+  listCatalogProviders: async () => [],
+  readProviderCatalogs: async (providers) => new Map(
+    [...mocks.savedCatalogs].filter(([key]) => providers.has(key))
+  ),
+  saveProviderCatalog: async (conn, entry) => {
+    mocks.savedCatalogs.set(entry.provider, entry);
+    return true;
+  },
 }));
 
 vi.mock("@/lib/network/connectionProxy", () => ({
@@ -62,6 +89,8 @@ const makeValidationRequest = () => new Request("http://localhost/api/providers/
 describe("Nous route wiring (API key + OAuth)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.savedCatalogs.clear();
+    resetCatalogPool();
     global.fetch = vi.fn();
     mocks.resolveConnectionProxyConfig.mockResolvedValue({});
     mocks.testProxyUrl.mockResolvedValue({ ok: true });

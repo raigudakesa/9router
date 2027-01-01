@@ -952,15 +952,32 @@ export const PATTERN_CAPABILITIES = [
 
 // A custom compatible node is addressed either by its generated id
 // ("openai-compatible-chat-<uuid>") or by the user's chosen display prefix
-// ("unl-jembatanai"). Neither has a registry entry, so the base-model pattern
-// tables (e.g. "*claude*sonnet*" → vision) describe a DIFFERENT provider's model
-// and must NOT apply — the caps come only from what the user declared. Detect
-// node ids by their generated prefix; the raw provider string failing the
-// resolve step below covers the display-prefix form without special-casing.
+// ("unl-jembatanai"). Neither has a registry entry, so the base-model tables
+// (e.g. "*claude*sonnet*" → vision) describe a DIFFERENT provider's model:
+// their modality/search flags and limits must NOT apply, and capability flags
+// come only from what the user declared. The thinking contract (reasoning,
+// format, levels) does travel, because effort/budget wiring is keyed off it
+// (#5186, #5108). Detect node ids by their generated prefix; the raw provider
+// string failing the resolve step below covers the display-prefix form.
 const CUSTOM_NODE_ID_PREFIXES = ["openai-compatible-", "anthropic-compatible-", "custom-embedding-"];
 export function isCustomNodeProviderId(provider) {
   if (!provider || typeof provider !== "string") return false;
   return CUSTOM_NODE_ID_PREFIXES.some((p) => provider.startsWith(p));
+}
+const CUSTOM_NODE_THINKING_KEYS = [
+  "reasoning",
+  "thinkingFormat",
+  "thinkingCanDisable",
+  "thinkingRange",
+  "thinkingEffortSupported",
+  "thinkingLevels",
+];
+function customNodeThinkingCaps(caps) {
+  const out = {};
+  for (const key of CUSTOM_NODE_THINKING_KEYS) {
+    if (caps[key] !== undefined) out[key] = caps[key];
+  }
+  return out;
 }
 
 /**
@@ -1291,34 +1308,26 @@ export function getCapabilitiesForModel(provider, model, overrides = null, catal
   }
 
   // 2. Canonical exact, then catalog overlay so provider-scoped models.dev
-  //    deltas still apply. Step 1 above still short-circuits. Skip built-in
-  //    capability tables for custom compatible nodes: their capabilities come
-  //    only from user-declared overrides.
+  //    deltas still apply. Step 1 above still short-circuits. Custom compatible
+  //    nodes keep only the thinking contract from the built-in tables; their
+  //    capability flags and limits come from user declarations.
   const customNode = isCustomNodeProviderId(provider);
+  const nodeCaps = (caps) => (customNode ? customNodeThinkingCaps(caps) : caps);
   // Upstream normalizes "glm-5-3" → "glm-5.3" style ids so exact/pattern
   // tables written with dotted versions still match dashed vendor ids.
   const normalizedModel = baseModel.replace(/^glm-(\d+)-(\d+)(?=-|$)/i, "glm-$1.$2");
-  if (!customNode) {
-    const exact = MODEL_CAPABILITIES[baseModel] || MODEL_CAPABILITIES[model] || MODEL_CAPABILITIES[normalizedModel];
-    if (exact) return refine(exact, catalogProvider, model, provider, ov);
-  }
+  const exact = MODEL_CAPABILITIES[baseModel] || MODEL_CAPABILITIES[model] || MODEL_CAPABILITIES[normalizedModel];
+  if (exact) return refine(nodeCaps(exact), catalogProvider, model, provider, ov);
 
   // 3. Pattern match (first match wins), refined by catalog + name heuristic.
-  //    Skipped for custom compatible nodes — their generated id / display
-  //    prefix has no registry entry, so the pattern tables describe a
-  //    DIFFERENT provider's model (e.g. a "claude-sonnet-5" on a custom node
-  //    must NOT inherit Anthropic's vision/reasoning caps). Caps for custom
-  //    models come ONLY from the user's declared overrides (ov above).
   const patternModel = normalizedModel.replace(/[\s_]+/g, "-");
-  if (!customNode) {
-    for (const { pattern, caps } of PATTERN_CAPABILITIES) {
-      if (
-        matchPattern(pattern, normalizedModel) ||
-        matchPattern(pattern, model) ||
-        (patternModel !== normalizedModel && matchPattern(pattern, patternModel))
-      ) {
-        return refine(caps, catalogProvider, model, provider, ov);
-      }
+  for (const { pattern, caps } of PATTERN_CAPABILITIES) {
+    if (
+      matchPattern(pattern, normalizedModel) ||
+      matchPattern(pattern, model) ||
+      (patternModel !== normalizedModel && matchPattern(pattern, patternModel))
+    ) {
+      return refine(nodeCaps(caps), catalogProvider, model, provider, ov);
     }
   }
 

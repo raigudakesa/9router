@@ -64,15 +64,16 @@ describe("xai/oauth service", () => {
   });
 
   it("generates dashboard auth data with CLIProxyAPI PKCE size and discovered endpoints", async () => {
-    fetch.mockResolvedValueOnce({
+    // providers.js imports open-sse/index.js, which patches global fetch on import.
+    const { generateAuthData } = await import("../../src/lib/oauth/providers.js");
+    const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         authorization_endpoint: "https://auth.x.ai/oauth2/authorize-from-discovery",
         token_endpoint: "https://auth.x.ai/oauth2/token-from-discovery",
       }),
     });
-
-    const { generateAuthData } = await import("../../src/lib/oauth/providers.js");
+    vi.stubGlobal("fetch", fetchMock);
     const data = await generateAuthData("xai", "http://127.0.0.1:56121/callback");
     const parsed = new URL(data.authUrl);
 
@@ -85,7 +86,9 @@ describe("xai/oauth service", () => {
   });
 
   it("exchanges dashboard codes against the discovered xAI token endpoint", async () => {
-    const fetchMock = fetch;
+    const { exchangeTokens } = await import("../../src/lib/oauth/providers.js");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     fetchMock
       .mockResolvedValueOnce({
         ok: true,
@@ -103,7 +106,6 @@ describe("xai/oauth service", () => {
         }),
       });
 
-    const { exchangeTokens } = await import("../../src/lib/oauth/providers.js");
     const tokens = await exchangeTokens(
       "xai",
       "auth-code",

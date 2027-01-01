@@ -3,7 +3,6 @@
 
 # Catalogued before the June translator refactor (9532ec80); expected behavior not
 # re-established from current code, needs the maintainer.
-tests/unit/claude-header-forwarding.test.js :: proxyAwareFetch — api.anthropic.com routing routes api.anthropic.com to gotScraping (non-streaming) and returns ok response
 tests/unit/oauth-cursor-auto-import.test.js :: GET /api/oauth/cursor/auto-import extracts tokens using exact keys
 tests/unit/oauth-cursor-auto-import.test.js :: GET /api/oauth/cursor/auto-import falls back to fuzzy key matching on macOS when exact keys are missing
 tests/unit/oauth-cursor-auto-import.test.js :: GET /api/oauth/cursor/auto-import linux uses single hardcoded path and original error message
@@ -25,16 +24,37 @@ tests/unit/security-audit.test.js :: AUDIT-002: API key masking byApiKey object 
 # Stale expectations fixed by decolua/9router#3665 (search auto-switch disabled on purpose;
 # reorder returns a copy).
 tests/unit/combo-autoswitch.test.js :: detectRequiredCapabilities web_search tool -> search
-tests/unit/combo-autoswitch.test.js :: reorderByCapabilities keeps order when no model matches
+
+# Environment: the ffmpeg binary is not installed on this host, and the Codex STT audio
+# conversion spawns it (ENOENT surfaces as 503 "ffmpeg is required for transcription").
+tests/unit/codex-stt-persisted-refresh.test.js :: uses the real persisted refresh service before sending expired-account OAuth audio
+tests/unit/codex-stt-transport.test.js :: converts real stereo 48k WAV to mono24k PCM16 and removes temporary files
+tests/unit/codex-stt-transport.test.js :: rejects malformed and overlong audio and cleans up
+tests/unit/codex-stt-transport.test.js :: sends only the converted file and projects upstream metadata out of the response through a local relay
 
 # Live call: the upstream now answers "Unsupported model mimo-auto", the only model the
 # (hidden since 6d96e24b) mimo-free / mmf providers list.
 tests/unit/mimo-free.live.test.js :: MiMo Free anti-abuse gate (live) chat WITH Chrome User-Agent → 200
 
+# Live call: the bootstrap endpoint returned an HTML page instead of JSON in this
+# network environment (SyntaxError: Unexpected token '<').
+tests/unit/mimo-free.live.test.js :: MiMo Free bootstrap (live) bootstrap returns 200 with JWT
+
 # Cannot load in this repo: benchmarks lowdb (removed in bee8dad9) / imports the cloud/ worker,
 # which is not part of this repository.
 tests/unit/db-benchmark.test.js :: <suite failed to load>
 tests/unit/embeddings.cloud.test.js :: <suite failed to load>
+
+# Environment (Windows): afterAll fs.rmSync of the temp DATA_DIR throws EPERM while an open
+# file handle (node:sqlite) still locks it; every test in the file passes before teardown.
+tests/unit/anthropic-pricing-accuracy.test.js :: <suite teardown failed>
+tests/unit/cached-token-e2e.test.js :: <suite teardown failed>
+tests/unit/custom-model-declared-caps-db.test.js :: <suite teardown failed>
+tests/unit/db-concurrent.test.js :: <suite teardown failed>
+tests/unit/db-sqlite-vs-lowdb.test.js :: <suite teardown failed>
+tests/unit/v1-models-perf-6201.test.js :: <suite teardown failed>
+tests/unit/zed-live-models.test.js :: <suite teardown failed>
+tests/unit/zed-native-auth.test.js :: <suite teardown failed>
 
 # Upstream v0.6.1 rewrote cli-tools/components/BaseUrlSelect.js (select -> Modal picker) but kept
 # the old source-string assertions in this test, so it fails on a clean upstream/master too.

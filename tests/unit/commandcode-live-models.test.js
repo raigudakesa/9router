@@ -44,9 +44,19 @@ stub.catalog = {
   ],
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   stub.mode = "ok";
   stub.calls.length = 0;
+  await deleteProviderConnectionsByProvider("commandcode");
+  const pool = globalThis.__routerCatalogPool;
+  if (pool) {
+    pool.pending?.clear();
+    pool.retryAfter.clear();
+    pool.lastFailed.clear();
+    pool.syncedAt.clear();
+    pool.queue.length = 0;
+    pool.running = 0;
+  }
   // Install AFTER the route import: open-sse/utils/proxyFetch.js assigns
   // globalThis.fetch at import time, so a stub installed before would be replaced.
   vi.stubGlobal("fetch", async (url, options) => {
@@ -66,12 +76,14 @@ afterEach(() => {
 const originalDataDir = process.env.DATA_DIR;
 let GET;
 let createProviderConnection;
+let deleteProviderConnectionsByProvider;
 
 beforeAll(async () => {
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "9router-commandcode-live-"));
   vi.resetModules();
   ({ GET } = await import("@/app/api/providers/[id]/models/route.js"));
   ({ createProviderConnection } = await import("@/models/index.js"));
+  ({ deleteProviderConnectionsByProvider } = await import("@/lib/db/repos/connectionsRepo.js"));
 });
 
 afterAll(() => {
@@ -167,6 +179,8 @@ describe("CommandCode catalog — failure handling", () => {
 
 describe("GET /v1/models — the gateway advertises the live catalog", () => {
   it("replaces the static registry list for the cmc alias", async () => {
+    const conn = await seedCommandCode("gw");
+    await getModels(conn.id);
     const { buildModelsList } = await import("@/app/api/v1/models/route.js");
     const ids = (await buildModelsList(["llm"])).map((m) => m.id);
     expect(ids).toContain("cmc/claude-sonnet-5-5");
