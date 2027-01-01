@@ -20,30 +20,61 @@ describe("readLimits", () => {
 });
 
 describe("acquireConnectionSlot", () => {
-  it("allows up to maxConcurrency then blocks with reason", () => {
+  it("allows up to maxConcurrency, queues the rest, and serves the waiter when a slot frees", async () => {
     const limits = { maxConcurrency: 1, requestsPerMinute: null };
-    const first = acquireConnectionSlot("c1", limits);
+    const first = await acquireConnectionSlot("c1", limits);
     expect(first.ok).toBe(true);
-    const second = acquireConnectionSlot("c1", limits);
-    expect(second).toMatchObject({ ok: false, reason: "concurrency" });
+    const waiting = acquireConnectionSlot("c1", limits, { maxWaitMs: 5000 });
     first.release();
-    expect(acquireConnectionSlot("c1", limits).ok).toBe(true);
+    expect(await waiting).toMatchObject({ ok: true });
   });
 
-  it("blocks on rpm within the window and releases the slot on double release safely", () => {
+  it("serves waiters in arrival order", async () => {
+    const limits = { maxConcurrency: 1, requestsPerMinute: null };
+    const held = await acquireConnectionSlot("c5", limits);
+    const order = [];
+    const second = acquireConnectionSlot("c5", limits, { maxWaitMs: 5000 }).then((r) => { order.push("second"); return r; });
+    const third = acquireConnectionSlot("c5", limits, { maxWaitMs: 5000 }).then((r) => { order.push("third"); return r; });
+    held.release();
+    const r2 = await second;
+    r2.release();
+    const r3 = await third;
+    r3.release();
+    expect(order).toEqual(["second", "third"]);
+  });
+
+  it("reports the reason after the wait expires", async () => {
+    const limits = { maxConcurrency: 1, requestsPerMinute: null };
+    const held = await acquireConnectionSlot("c6", limits);
+    const result = await acquireConnectionSlot("c6", limits, { maxWaitMs: 30 });
+    expect(result).toMatchObject({ ok: false, reason: "concurrency" });
+    held.release();
+  });
+
+  it("does not hold a slot when the client aborts while waiting", async () => {
+    const limits = { maxConcurrency: 1, requestsPerMinute: null };
+    const held = await acquireConnectionSlot("c7", limits);
+    const controller = new AbortController();
+    const waiting = acquireConnectionSlot("c7", limits, { signal: controller.signal, maxWaitMs: 5000 });
+    controller.abort();
+    expect(await waiting).toMatchObject({ ok: false, aborted: true });
+    held.release();
+    expect(await acquireConnectionSlot("c7", limits, { maxWaitMs: 5000 })).toMatchObject({ ok: true });
+  });
+
+  it("blocks on rpm within the window", async () => {
     const limits = { maxConcurrency: null, requestsPerMinute: 1 };
-    const first = acquireConnectionSlot("c2", limits);
+    const first = await acquireConnectionSlot("c2", limits);
     expect(first.ok).toBe(true);
     first.release();
-    first.release();
-    const second = acquireConnectionSlot("c2", limits);
+    const second = await acquireConnectionSlot("c2", limits, { maxWaitMs: 30 });
     expect(second).toMatchObject({ ok: false, reason: "rpm" });
   });
 
-  it("counts per connection, not globally", () => {
+  it("counts per connection, not globally", async () => {
     const limits = { maxConcurrency: 1, requestsPerMinute: null };
-    expect(acquireConnectionSlot("c3", limits).ok).toBe(true);
-    expect(acquireConnectionSlot("c4", limits).ok).toBe(true);
+    expect((await acquireConnectionSlot("c3", limits)).ok).toBe(true);
+    expect((await acquireConnectionSlot("c4", limits)).ok).toBe(true);
   });
 });
 

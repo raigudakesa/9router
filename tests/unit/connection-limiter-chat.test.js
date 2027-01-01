@@ -86,4 +86,31 @@ describe("chat handler slot release", () => {
     const res = await handleChat(post({ model: "openai/gpt-4o", messages: [] }));
     expect(res.status).toBe(200);
   });
+
+  it("serves two clients in arrival order with concurrency 1", async () => {
+    const order = [];
+    const gate = {};
+    gate.firstStarted = new Promise((r) => { gate.resolveFirst = r; });
+    mocks.handleChatCore
+      .mockImplementationOnce(async () => {
+        order.push("client1");
+        gate.resolveFirst();
+        await new Promise((r) => setTimeout(r, 20));
+        return { success: true, response: new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }) };
+      })
+      .mockImplementationOnce(async () => {
+        order.push("client2");
+        return { success: true, response: new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }) };
+      });
+
+    const first = handleChat(post({ model: "openai/gpt-4o", messages: [] }));
+    await gate.firstStarted;
+    const second = handleChat(post({ model: "openai/gpt-4o", messages: [] }));
+    const r1 = await first;
+    const drain1 = r1.text(); // consumes body, which frees the slot
+    const r2 = await second;
+    await drain1;
+    await r2.text();
+    expect(order).toEqual(["client1", "client2"]);
+  });
 });

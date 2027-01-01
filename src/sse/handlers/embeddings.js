@@ -170,7 +170,7 @@ export async function handleEmbeddings(request) {
           status: "success",
         }).catch(() => {});
       }
-      return releaseOnResponseComplete(result.response, slot.release);
+      return releaseOnResponseComplete(result.response, slot.release, request?.signal);
     }
 
     const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model);

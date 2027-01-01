@@ -446,7 +446,7 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
       }
     });
 
-    if (result.success) return releaseOnResponseComplete(result.response, slot.release);
+    if (result.success) return releaseOnResponseComplete(result.response, slot.release, request?.signal);
 
     // A request-scoped Claude failure (model-level 429, entitlement refusal,
     // transport error) belongs to this request. Rotating accounts or cooling
