@@ -5,17 +5,17 @@
 
 import { HARNESS_PRESETS, buildHarnessHeaders, generateHarnessSessionId } from "./harnessTestPayload.js";
 import { resolveEmulationConfig } from "./tlsEmulationClient.js";
+import { applyForwardAllHeaders } from "../utils/headerTemplate.js";
 
 // Anchored on the harness's own User-Agent prefix (see buildHarnessHeaders).
 const UA_PATTERNS = [
   ["opencode", /^opencode\//i],
-  ["dsh", /^deepseek-harness\//i],
-  ["hermes", /^HermesAgent\//i],
   ["omp", /^omp\//i],
 ];
 
 // Gateway-built headers kept on top of the harness set: auth, content-type and
-// the Anthropic API version. `accept` comes from the harness set instead.
+// the Anthropic API version. With Forward All Headers on, a client-sent
+// anthropic-version/content-type wins; auth always comes from the gateway.
 const GATEWAY_HEADERS = new Set(["authorization", "x-api-key", "content-type", "anthropic-version"]);
 
 export const TERMINAL_ERROR_HEADER = "x-9r-terminal-error";
@@ -59,12 +59,26 @@ export function isAutoImpersonateActive(providerSpecificData) {
 
 /**
  * Replace the outgoing header set with the harness canonical set plus the
- * gateway auth/content-type headers. Dynamic session headers (and, with
- * Forward All Headers on, every header the harness recognizes) take the
- * client's value when the client sent one; anything else the client sent is
- * dropped.
+ * gateway auth/content-type headers. With Forward All Headers on, every client
+ * header that survives the forward drop rules is sent, gateway headers fill
+ * the gaps, and harness identity headers are never generated. Dynamic session
+ * headers in the canonical set keep the client's value when the client sent
+ * one; anything else the client sent is dropped.
  */
 export function buildAutoImpersonatedHeaders(baseHeaders, harness, requestHeaders, forwardAllHeaders) {
+  const out = {};
+  const base = baseHeaders || {};
+
+  if (forwardAllHeaders === true) {
+    Object.assign(out, applyForwardAllHeaders({}, requestHeaders));
+    const sent = new Set(Object.keys(out).map((name) => name.toLowerCase()));
+    for (const [name, value] of Object.entries(base)) {
+      const lower = name.toLowerCase();
+      if (GATEWAY_HEADERS.has(lower) && !sent.has(lower)) out[name] = value;
+    }
+    return out;
+  }
+
   const sessionId = generateHarnessSessionId(harness);
   const canonical = buildHarnessHeaders(harness, sessionId);
   const sessionNames = new Set(
@@ -73,9 +87,8 @@ export function buildAutoImpersonatedHeaders(baseHeaders, harness, requestHeader
       .map(([name]) => name.toLowerCase()),
   );
   const client = lowerHeaderMap(requestHeaders);
-  const out = {};
 
-  for (const [name, value] of Object.entries(baseHeaders || {})) {
+  for (const [name, value] of Object.entries(base)) {
     if (GATEWAY_HEADERS.has(name.toLowerCase())) out[name] = value;
   }
 
@@ -84,16 +97,13 @@ export function buildAutoImpersonatedHeaders(baseHeaders, harness, requestHeader
     const clientValue = client[lower];
     const useClient = typeof clientValue === "string"
       && clientValue.trim() !== ""
-      && (sessionNames.has(lower) || forwardAllHeaders === true);
+      && sessionNames.has(lower);
     out[name] = useClient ? clientValue : value;
   }
   return out;
 }
 
-/**
- * The harness TLS preset wins over the node's own TLS emulation. Hermes has no
- * preset, so it keeps the node's emulation (or native TLS when none is set).
- */
+/** The harness TLS preset wins over the node's own TLS emulation. */
 export function resolveAutoImpersonateEmulation(providerSpecificData, harness) {
   if (!harness) return null;
   const preset = HARNESS_PRESETS[harness]?.tlsPreset;

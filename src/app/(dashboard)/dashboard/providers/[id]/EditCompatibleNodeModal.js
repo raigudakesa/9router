@@ -458,8 +458,6 @@ export default function EditCompatibleNodeModal({ isOpen, node, onSave, onClose,
                   options={[
                     { value: "omp", label: "Oh My Pi (OMP)" },
                     { value: "opencode", label: "OpenCode" },
-                    { value: "dsh", label: "DeepSeek Harness" },
-                    { value: "hermes", label: "Hermes Agent" },
                   ]}
                 />
                 <p className="text-xs text-neutral-500">

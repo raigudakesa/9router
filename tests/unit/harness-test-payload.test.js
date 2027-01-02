@@ -11,7 +11,7 @@ const { impersonatedNode } = vi.hoisted(() => ({
     id: "openai-compatible-chat-abc",
     prefix: "oc",
     baseUrl: "https://upstream.test/v1",
-    impersonateHarness: "dsh",
+    impersonateHarness: "omp",
   },
 }));
 vi.mock("@/lib/localDb", () => ({
@@ -76,8 +76,8 @@ describe("harness test payload", () => {
   it("normalizes only known harness ids", () => {
     expect(payload.normalizeHarness("omp")).toBe("omp");
     expect(payload.normalizeHarness("opencode")).toBe("opencode");
-    expect(payload.normalizeHarness("dsh")).toBe("dsh");
-    expect(payload.normalizeHarness("hermes")).toBe("hermes");
+    expect(payload.normalizeHarness("dsh")).toBeNull();
+    expect(payload.normalizeHarness("hermes")).toBeNull();
     expect(payload.normalizeHarness("curl")).toBeNull();
     expect(payload.normalizeHarness("")).toBeNull();
     expect(payload.normalizeHarness(null)).toBeNull();
@@ -93,12 +93,10 @@ describe("harness test payload", () => {
     }
   });
 
-  it("keeps `store: false` everywhere except Hermes's SDK path", () => {
-    // pi-ai (omp/opencode/dsh) always pins store; Hermes's OpenAI SDK does not.
-    for (const harness of ["omp", "opencode", "dsh"]) {
+  it("keeps `store: false`", () => {
+    for (const harness of ["omp", "opencode"]) {
       expect(payload.buildHarnessBody(harness, "m").store).toBe(false);
     }
-    expect(payload.buildHarnessBody("hermes", "m").store).toBeUndefined();
   });
 
   it("carries each harness's identity headers", () => {
@@ -116,24 +114,8 @@ describe("harness test payload", () => {
     }
   });
 
-  it("carries DeepSeek Harness and Hermes identity headers", () => {
-    const dsh = payload.buildHarnessHeaders("dsh", "sess-1");
-    // dsh-llm/src/attribution.ts: `product/version (+url)`, no session header on
-    // the generic OpenAI-compat path.
-    expect(dsh["User-Agent"]).toBe("deepseek-harness/0.2.2-rc.5 (+https://github.com/deepseek-ai/deepseek-harness)");
-    expect(dsh["Accept"]).toBe("text/event-stream");
-    expect(dsh["x-session-id"]).toBeUndefined();
-
-    const hermes = payload.buildHarnessHeaders("hermes", "sess-1");
-    expect(hermes["User-Agent"]).toBe("HermesAgent/0.23.3");
-    expect(hermes["Accept"]).toBe("text/event-stream");
-    expect(hermes["x-session-id"]).toBeUndefined();
-  });
-
-  it("attaches a TLS preset only to the Bun harnesses", () => {
-    // Hermes is a Python/httpx client: no Bun/BoringSSL handshake to copy.
-    expect(payload.HARNESS_PRESETS.hermes.tlsPreset).toBeNull();
-    for (const harness of ["omp", "opencode", "dsh"]) {
+  it("attaches the Bun TLS preset to both harnesses", () => {
+    for (const harness of ["omp", "opencode"]) {
       expect(payload.HARNESS_PRESETS[harness].tlsPreset).toBe("ohmpi");
     }
   });
@@ -281,7 +263,7 @@ describe("model tester impersonates the harness", () => {
     const result = await pingModelByKind("oc/node-model", "llm", "http://127.0.0.1:20127");
     expect(result.ok).toBe(true);
 
-    // dsh carries a TLS preset, so the probe rides the emulation client.
+    // omp carries a TLS preset, so the probe rides the emulation client.
     const [url, init] = tlsEmulationFetch.mock.calls.at(-1);
     expect(url).toBe("https://upstream.test/v1/chat/completions");
 
@@ -289,9 +271,7 @@ describe("model tester impersonates the harness", () => {
     expect(body.messages).toEqual([{ role: "user", content: "Hello" }]);
     expect(body.model).toBe("node-model");
     expect(body.stream).toBe(true);
-    expect(init.headers["User-Agent"]).toBe(
-      "deepseek-harness/0.2.2-rc.5 (+https://github.com/deepseek-ai/deepseek-harness)"
-    );
+    expect(init.headers["User-Agent"]).toMatch(/^omp\/\d/);
     expect(init.headers.Authorization).toBe("Bearer upstream-key");
 
     // The gateway's own identity must not ride along.

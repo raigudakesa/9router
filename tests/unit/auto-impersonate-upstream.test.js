@@ -69,7 +69,7 @@ describe("BaseExecutor auto impersonation", () => {
     const headers = calls[0].options.headers;
     expect(headers["User-Agent"]).toMatch(/^omp\//);
     expect(headers.Authorization).toBe("Bearer sk-test");
-    expect(headers["X-Node"]).toBeUndefined();
+    expect(headers["X-Node"]).toBe("yes");
     expect(headers["X-Global"]).toBeUndefined();
     expect(headers["x-custom"]).toBeUndefined();
   });
@@ -88,11 +88,11 @@ describe("BaseExecutor auto impersonation", () => {
 });
 
 describe("detectHarnessFromHeaders", () => {
-  it("recognizes the four harness User-Agent families", () => {
+  it("recognizes the two harness User-Agent families", () => {
     expect(detectHarnessFromHeaders({ "user-agent": "omp/19.9.1" })).toBe("omp");
     expect(detectHarnessFromHeaders({ "User-Agent": "opencode/latest/2.5.1/cli" })).toBe("opencode");
-    expect(detectHarnessFromHeaders({ "user-agent": "deepseek-harness/0.2.2-rc.5 (+https://github.com/deepseek-ai/deepseek-harness)" })).toBe("dsh");
-    expect(detectHarnessFromHeaders({ "user-agent": "HermesAgent/0.23.3" })).toBe("hermes");
+    expect(detectHarnessFromHeaders({ "user-agent": "deepseek-harness/0.2.2-rc.5 (+https://github.com/deepseek-ai/deepseek-harness)" })).toBeNull();
+    expect(detectHarnessFromHeaders({ "user-agent": "HermesAgent/0.23.3" })).toBeNull();
   });
 
   it("returns null for unknown or missing User-Agents", () => {
@@ -129,17 +129,49 @@ describe("buildAutoImpersonatedHeaders", () => {
     expect(out["x-opencode-client"]).toBe("cli");
   });
 
-  it("with forwardAllHeaders, recognized harness headers keep the client value and extras are dropped", () => {
+  it("with forwardAllHeaders, forwards every surviving client header and drops only the forward drop set", () => {
     const out = buildAutoImpersonatedHeaders(base, "omp", {
       "user-agent": "omp/18.0.0",
       accept: "application/json",
-      "x-custom": "should-be-dropped",
+      "x-custom": "kept",
+      "x-client-a": "a",
+      "x-client-b": "b",
+      "anthropic-version": "client-version",
       authorization: "Bearer client",
+      "x-api-key": "client-key",
+      "x-forwarded-for": "1.2.3.4",
+      "cf-ray": "ray",
+      "x-9r-real-ip": "1.2.3.4",
+      "accept-encoding": "gzip",
     }, true);
-    expect(out["User-Agent"]).toBe("omp/18.0.0");
-    expect(out["Accept"]).toBe("application/json");
-    expect(out["x-custom"]).toBeUndefined();
+    expect(out["user-agent"]).toBe("omp/18.0.0");
+    expect(out["accept"]).toBe("application/json");
+    expect(out["x-custom"]).toBe("kept");
+    expect(out["x-client-a"]).toBe("a");
+    expect(out["x-client-b"]).toBe("b");
+    expect(out["anthropic-version"]).toBe("client-version");
     expect(out.Authorization).toBe("Bearer upstream-key");
+    expect(out["x-api-key"]).toBeUndefined();
+    expect(out["x-forwarded-for"]).toBeUndefined();
+    expect(out["cf-ray"]).toBeUndefined();
+    expect(out["x-9r-real-ip"]).toBeUndefined();
+    expect(out["accept-encoding"]).toBeUndefined();
+    // Identity headers are never generated under forward-all.
+    expect(out["x-session-id"]).toBeUndefined();
+  });
+
+  it("with forwardAllHeaders, fills gateway headers the client did not send", () => {
+    const out = buildAutoImpersonatedHeaders(
+      { ...base, "anthropic-version": "2023-06-01" },
+      "omp",
+      { "user-agent": "omp/18.0.0" },
+      true,
+    );
+    expect(out["user-agent"]).toBe("omp/18.0.0");
+    expect(out["Content-Type"]).toBe("application/json");
+    expect(out["anthropic-version"]).toBe("2023-06-01");
+    expect(out.Authorization).toBe("Bearer upstream-key");
+    expect(out["x-session-id"]).toBeUndefined();
   });
 });
 
@@ -150,10 +182,8 @@ describe("resolveAutoImpersonateEmulation", () => {
     expect(omp.browser).toBeUndefined();
   });
 
-  it("falls back to the node TLS emulation for hermes, then native TLS", () => {
-    expect(resolveAutoImpersonateEmulation({ tlsEmulation: { preset: "grok" } }, "hermes"))
-      .toEqual({ browser: "chrome_146", os: "macos" });
-    expect(resolveAutoImpersonateEmulation({}, "hermes")).toBeNull();
+  it("returns null when no harness is given", () => {
+    expect(resolveAutoImpersonateEmulation({ tlsEmulation: { preset: "grok" } }, null)).toBeNull();
   });
 });
 
@@ -182,20 +212,48 @@ describe("autoImpersonateRejectResponse", () => {
 });
 
 describe("applyCompatibleNodeHeaders with auto impersonate", () => {
-  it("ignores custom, fallback and rename rules while impersonating", () => {
+  it("keeps client identity headers under forward all while honoring {remove}", () => {
     const headers = { "Content-Type": "application/json", Authorization: "Bearer upstream" };
     const credentials = {
       providerSpecificData: {
         autoImpersonateUpstream: true,
-        customHeaders: [{ name: "X-Added", value: "yes" }],
+        forwardAllHeaders: true,
+        customHeaders: [{ name: "x-forwarded-for", value: "{remove}" }, { name: "X-Added", value: "yes" }],
+        fallbackHeaders: [{ name: "user-agent", value: "omp/19.9.1" }],
+      },
+      rawHeaders: {
+        "user-agent": "opencode/latest/2.5.1/cli",
+        "x-opencode-session": "ses_abc",
+        "x-custom": "kept",
+        "x-forwarded-for": "1.2.3.4",
+        "x-api-key": "client-key",
+      },
+    };
+    const out = applyCompatibleNodeHeaders(headers, credentials, credentials.rawHeaders);
+    expect(out["user-agent"]).toMatch(/^opencode\//);
+    expect(out["x-opencode-session"]).toBe("ses_abc");
+    expect(out["x-custom"]).toBe("kept");
+    expect(out["X-Added"]).toBe("yes");
+    expect(out["x-forwarded-for"]).toBeUndefined();
+    expect(out["x-api-key"]).toBeUndefined();
+    expect(out.Authorization).toBe("Bearer upstream");
+  });
+
+  it("applies custom and rename rules after impersonating", () => {
+    const headers = { "Content-Type": "application/json", Authorization: "Bearer upstream" };
+    const credentials = {
+      providerSpecificData: {
+        autoImpersonateUpstream: true,
+        customHeaders: [{ name: "X-Added", value: "yes" }, { name: "Accept", value: "{remove}" }],
         renameHeaders: [{ name: "User-Agent", value: "X-Client" }],
       },
       rawHeaders: { "user-agent": "omp/19.9.1" },
     };
     const out = applyCompatibleNodeHeaders(headers, credentials, credentials.rawHeaders);
-    expect(out["X-Added"]).toBeUndefined();
-    expect(out["X-Client"]).toBeUndefined();
-    expect(out["User-Agent"]).toMatch(/^omp\//);
+    expect(out["X-Added"]).toBe("yes");
+    expect(out["X-Client"]).toMatch(/^omp\//);
+    expect(out["User-Agent"]).toBeUndefined();
+    expect(out["Accept"]).toBeUndefined();
   });
 
   it("leaves the normal header pipeline alone when the flag is off", () => {

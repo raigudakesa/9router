@@ -28,15 +28,7 @@ export function buildForwardedHeaderSet(baseHeaders, clientForwarded) {
  */
 export function applyCompatibleNodeHeaders(headers, credentials, requestHeaders) {
   const psd = credentials?.providerSpecificData || {};
-  if (isAutoImpersonateActive(psd)) {
-    const harness = detectHarnessFromHeaders(requestHeaders);
-    if (harness) {
-      const impersonated = buildAutoImpersonatedHeaders(headers, harness, requestHeaders, psd.forwardAllHeaders === true);
-      for (const key of Object.keys(headers)) delete headers[key];
-      Object.assign(headers, impersonated);
-      return headers;
-    }
-  }
+  const harness = isAutoImpersonateActive(psd) ? detectHarnessFromHeaders(requestHeaders) : null;
   const customHeaders = psd.customHeaders;
   const fallbackHeaders = psd.fallbackHeaders;
   const renameHeaders = psd.renameHeaders;
@@ -46,9 +38,17 @@ export function applyCompatibleNodeHeaders(headers, credentials, requestHeaders)
     const clientForwarded = applyForwardAllHeaders({}, requestHeaders);
     // Gateway headers re-added from baseHeaders below are not client-sent.
     forwardedNames = new Set(Object.keys(clientForwarded).map((k) => k.toLowerCase()));
-    const forwarded = buildForwardedHeaderSet(headers, clientForwarded);
+    if (!harness) {
+      const forwarded = buildForwardedHeaderSet(headers, clientForwarded);
+      for (const key of Object.keys(headers)) delete headers[key];
+      Object.assign(headers, forwarded);
+    }
+  }
+
+  if (harness) {
+    const impersonated = buildAutoImpersonatedHeaders(headers, harness, requestHeaders, psd.forwardAllHeaders === true);
     for (const key of Object.keys(headers)) delete headers[key];
-    Object.assign(headers, forwarded);
+    Object.assign(headers, impersonated);
   }
 
   if (customHeaders || fallbackHeaders) {
